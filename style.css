@@ -1,0 +1,121 @@
+:root{color-scheme:dark;--text:#f3f3f8;--gold:#f8cd82;--muted:#a8b1c6;--border:#343e55;--panel:#181f31;--mint:#76e1c2}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:radial-gradient(ellipse at 32% 0%,#20273c,transparent 65%),#0d111e;color:var(--text);font:15px/1.5 "Pretendard","Malgun Gothic","Noto Sans CJK KR",sans-serif;word-break:keep-all;min-height:100vh}
+button,input{font:inherit;color:inherit;cursor:pointer;accent-color:var(--gold)}
+button{background:none;border:1px solid transparent;border-radius:7px;display:flex;align-items:center;justify-content:center;gap:9px;padding:0;font-weight:600;transition:background .15s,border-color .15s}
+button:disabled{cursor:default;opacity:.4}
+button:focus-visible{outline:2px solid white;outline-offset:2px}
+button:hover:not(:disabled){background-color:#ffffff0d;color:white}
+svg{width:21px;height:21px;flex-shrink:0}
+h1,h2,p{margin:0}
+h2{font-size:18px;letter-spacing:-.6px;display:flex;align-items:center;gap:9px}
+h2 svg{color:var(--gold)}
+.wrap{width:min(94%,1240px);margin:auto}
+header{background:#111622;border-bottom:1px solid #2f3749}
+.top,.brand,nav,.tools,.line,.profile,.mission,.actions{display:flex;align-items:center}
+.top{height:80px;justify-content:space-between;position:relative}
+.brand{gap:12px;font:bold 22px/1.2 "Noto Serif CJK KR",serif;letter-spacing:-1px;color:#ffe1a4}
+.brand svg{width:42px;height:46px}
+.brand small{display:block;font:bold 10px/1.7 Georgia,serif;letter-spacing:2.1px}
+nav{position:absolute;left:50%;transform:translateX(-50%);height:100%;gap:26px}
+nav button{color:var(--muted);border:0;border-radius:0;height:100%;padding:0 14px;font-size:16px}
+nav button.active{color:var(--gold);box-shadow:0 2px var(--gold);background:linear-gradient(transparent 45%,#fcc6760d)}
+.tools{gap:12px}
+.tools button,.profile button,#close,#undo{width:38px;height:38px;color:#bec6d7;border-color:var(--border);background-color:#1a2131}
+main.wrap{display:grid;grid-template-columns:minmax(0,2.06fr) minmax(342px,1fr);gap:22px;padding:clamp(24px,4vh,56px) 0}
+.panel,dialog{background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:0 10px 24px #04061026;overflow:hidden}
+.left,aside,#training,#report{display:flex;flex-direction:column}
+.left{gap:19px}
+.picture{position:relative;isolation:isolate}
+canvas{display:block;width:100%;image-rendering:pixelated}
+.picture:after{content:"";position:absolute;inset:0;background:linear-gradient(155deg,#0c0e23b8,transparent 32%),linear-gradient(#0b0e2050,transparent 22%);pointer-events:none}
+.heading,#clock{position:absolute;top:5%;z-index:1;text-shadow:0 2px 4px #0c091a}
+.heading{left:3.4%}
+.heading span,.mission span,#clock{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:#ffdb91;font-weight:700}
+.heading svg{width:16px}
+h1{font:bold clamp(21px,2.3vw,32px)/1.3 "Noto Serif CJK KR",serif;letter-spacing:-1px}
+#clock{right:3%;padding:6px 12px;border-radius:6px;background:#0a1021c9;border:1px solid #ffffff26;color:#fff}
+#clock i{width:7px;height:7px;background:var(--mint);border-radius:50%}
+.mission{gap:16px;font-size:14px;padding:17px 23px;color:#d4dbea}
+.mission span{flex:none;font-size:14px}
+.mission div{border-left:1px solid #434a60;padding-left:16px}
+.orders{flex:1;padding:20px 23px;display:flex;flex-direction:column;justify-content:center;gap:15px}
+.pair{display:flex;gap:12px}
+.pair button,.choice{background:#111828;border-color:#343f56;text-align:left;position:relative}
+.pair button{display:grid;grid-template-columns:auto 1fr;gap:3px 13px;padding:14px 16px;flex:1}
+.pair svg{grid-row:span 2;width:30px;height:30px;color:#a9b9d2}
+.pair b{font-size:16px}
+small{font-size:13px;font-weight:500;color:var(--muted)}
+button[aria-pressed=true]{border-color:#e3b363;background:linear-gradient(110deg,#40333299,#2e293199);box-shadow:inset 0 0 0 1px #d299471f}
+button[aria-pressed=true] b,button[aria-pressed=true] svg,.brand small{color:var(--gold)}
+.pair button[aria-pressed=true]:after{content:"◆";position:absolute;right:12px;top:9px;font-size:11px;color:var(--gold)}
+aside{padding:24px;gap:22px}
+.profile{gap:18px;padding-bottom:20px;border-bottom:1px solid var(--border)}
+.profile h2{font-size:25px}
+.profile button{margin-left:auto}
+.avatar{width:78px;height:78px;overflow:hidden;border:1px solid #ae8754;border-radius:9px;background:radial-gradient(at bottom,#b36c40,#593c39 68%,#302836)}
+.avatar img{width:100%;image-rendering:pixelated}
+#training,#report{flex:1;gap:16px;justify-content:space-between}
+.line{justify-content:space-between;gap:10px}
+#week{font-size:14px;color:var(--gold)}
+#pips{display:flex;gap:6px;margin-top:-5px}
+#pips i{height:5px;border-radius:2px;flex:1;background:#364058}
+#pips .done{background:var(--gold)}
+#pips .now{background:#80684a}
+#weaponList{display:grid;gap:10px}
+.choice{width:100%;padding:15px 14px;gap:15px}
+.choice img{width:42px;image-rendering:pixelated}
+.skill{flex:1}
+.skill b{font-size:16px}
+.skill .line{gap:9px}
+.skill strong{font-size:18px;font-variant-numeric:tabular-nums;margin-left:auto}
+.skill em{color:var(--mint);font-size:13px;font-style:normal}
+.rank{background:#273247;color:#c7d2eb;border-radius:4px;font-size:12px;padding:1px 6px}
+.spear .rank{background:#47341f;color:#ffcd65}
+.bow .rank{background:#393056;color:#c9b1ff}
+.bar{height:6px;background:#353e50;border-radius:3px;margin:10px 0 2px;overflow:hidden}
+.bar div{height:100%;background:#97abc8;border-radius:3px}
+[aria-pressed=true] .bar div{background:var(--gold)}
+#hint,#event,.desc{color:#bec7d9;font-size:14px;line-height:1.7}
+#hint{min-height:48px}
+.actions{gap:10px}
+#undo{height:54px;width:48px}
+.primary{min-height:54px;flex:1;color:#2d1e14!important;background:linear-gradient(#ffe09e,#eab057);box-shadow:inset 0 0 0 1px #ffe8b18c,0 4px 12px #100b0855;font-size:17px;font-weight:800}
+.primary:hover{filter:brightness(1.1)}
+#report .primary{flex:none;width:100%}
+#playback button,.secondary{border-color:#4a546e;padding:8px 12px;background:#212b41;font-size:14px;min-height:40px;white-space:nowrap}
+#seek{min-width:20px;flex:1}
+#event{margin-top:10px}
+#report .line,.entry{border-bottom:1px solid var(--border);padding:10px 0;font-size:14px}
+#report h2{font-size:22px;color:var(--gold)}
+#report strong,.entry b{color:var(--mint)}
+#report .secondary{flex:1}
+dialog{padding:24px;width:min(92%,460px);color:inherit;max-height:85dvh;overflow:auto}
+dialog::backdrop{background:#070915ba;backdrop-filter:blur(4px)}
+#content{margin-top:18px}
+#content p{margin:12px 0;color:#cdd6e8}
+#content .primary{margin-top:20px;width:100%}
+#content b{color:var(--gold)}
+.entry small{display:block;margin:4px 0}
+@media(max-width:1100px){
+ main.wrap{gap:16px}aside{padding:18px;gap:16px}.profile{padding-bottom:15px}.avatar{width:64px;height:64px}.choice{padding:10px 12px}.orders{padding:16px}.pair button{padding:12px;gap:3px 8px}.pair small{font-size:12px}.mission{padding:14px 16px}#training,#report{gap:12px}
+}
+@media(max-width:900px){
+ .wrap{width:min(94%,700px)}main.wrap{grid-template-columns:1fr;padding:16px 0}.left{gap:12px}.top{height:68px}nav{position:static;transform:none;gap:6px}nav button{padding:0 8px;font-size:14px}.brand{font-size:18px}.brand small{font-size:8px}.tools{gap:5px}.avatar{width:52px;height:52px}.profile{padding-bottom:10px}.profile h2{font-size:19px}#hint{min-height:0}
+}
+@media(max-width:600px){
+ .brand{gap:5px;font-size:15px}.brand svg{width:27px}.brand small{letter-spacing:1px;font-size:7px}.tools button{width:30px;height:32px}nav button{font-size:13px;padding:0 4px}nav svg{display:none}
+ .top{height:58px}.mission{padding:10px;gap:9px;font-size:12px}.mission span{font-size:12px;gap:4px}.mission div{padding-left:9px}.heading span,#clock{font-size:11px}.heading span{gap:3px}.heading h1{font-size:18px}.heading svg{height:14px}#clock{padding:4px 8px}
+ .orders{padding:12px;gap:10px}.pair{gap:7px}.pair svg{width:21px;height:21px;grid-row:auto}.pair small{grid-column:span 2;font-size:11px}.pair b{font-size:14px}.pair button{padding:9px}.pair button[aria-pressed=true]:after{right:7px;font-size:9px}h2{font-size:16px}.left,main.wrap{gap:10px}aside{padding:14px;gap:12px}.choice{padding:8px 12px}.choice img{width:34px}.bar{margin-top:5px}#playback button{padding:6px 8px;font-size:12px}
+}
+@media(min-width:901px) and (max-height:800px){
+ .top{height:64px}
+ main.wrap{padding:16px 0}
+ .left{gap:14px}
+ .orders{gap:10px;padding:14px 18px}
+ .mission{padding:12px 18px}
+ .pair button{padding:11px}
+ aside{padding:18px;gap:16px}
+ .profile{padding-bottom:14px}
+}
