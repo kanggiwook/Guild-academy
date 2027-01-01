@@ -119,3 +119,83 @@ dialog::backdrop{background:#070915ba;backdrop-filter:blur(4px)}
  aside{padding:18px;gap:16px}
  .profile{padding-bottom:14px}
 }
+/* Skills, tactics and real-time casting */
+#difficulty{margin-left:auto;flex:none;font-size:13px;color:#90eed2;border-color:#497167;background:#193939;padding:4px 10px}
+#difficulty.hard{color:#ffba9f;background:#47272c;border-color:#96504b}
+#difficulty:not(:disabled):after{content:'⇄';margin-left:2px}
+#difficulty:disabled{opacity:1}
+#settings{display:grid;grid-template-columns:1.2fr 1fr;gap:20px}
+#settings h2{margin-bottom:12px;font-size:16px}
+.strategy{border-left:1px solid var(--border);padding-left:19px}
+#slots,#castList{display:flex;gap:10px}
+#slots button,.cast{background:#101727;border:1px solid #39445b;padding:10px;justify-content:flex-start;flex:1;gap:10px;min-width:0;border-radius:8px;text-align:left}
+#slots button:hover{border-color:var(--gold);background:#232b40}
+#slots button:after{content:'›';margin-left:auto;font-size:20px;color:#9ba7bc}
+.skillArt{width:42px;aspect-ratio:1;flex:none;display:block;image-rendering:pixelated;background:url(assets/skills.png) no-repeat;background-size:600% 400%;box-shadow:0 0 0 1px #4a5164;border-radius:4px}
+.slotText{display:flex;flex-direction:column;gap:3px}
+.slotText small{font-size:12px}
+.slotText b{font-size:14px}
+.strategy .pair{gap:8px}
+.strategy .pair button{display:flex;gap:6px;padding:9px 4px}
+.strategy .pair button:after{display:none}
+.strategy .pair b{font-size:14px}
+.strategy .pair svg{width:20px;height:20px}
+#priority{display:block;margin-top:6px;font-size:12px}
+#castList{margin-bottom:12px}
+.cast{display:flex;align-items:center;padding:6px 10px;font-size:14px;color:#e6ecff}
+.cast .skillArt{width:30px}
+.cast strong{margin-left:auto;font-size:13px;color:#ffdc91;font-variant-numeric:tabular-nums}
+.cast[disabled]{opacity:1;cursor:default}
+#spellNotice{position:absolute;bottom:5%;left:50%;transform:translateX(-50%);z-index:1;display:flex;gap:10px;align-items:center;background:#080d1ce8;border-radius:4px;border:1px solid #ffffff38;color:#fff5cb;font-weight:bold;padding:6px 14px;pointer-events:none;white-space:nowrap}
+#spellNotice .skillArt{width:28px}
+dialog.skills{width:min(94%,640px);padding:22px}
+.skillTabs{display:flex;gap:6px;margin-bottom:14px}
+.skillTabs button{flex:1;background-color:#101624;padding:7px;color:#c2cbe0;border:1px solid var(--border);font-size:14px}
+.skillTabs button[aria-pressed=true]{color:var(--gold);border-color:#dfa454}
+#demo{border-radius:8px;background:#14252e}
+#skillGrid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:14px 0 18px}
+#skillGrid button{padding:10px 0;flex-direction:column;gap:7px;font-size:12px;background-color:#111727;border:1px solid #374156}
+#skillGrid button[aria-pressed=true]{color:var(--gold);border-color:#efc175}
+#skillGrid button:hover{background-color:#2a3048}
+#skillInfo p{margin:8px 0;font-size:14px}
+#skillInfo small{color:#aebbd6}
+#skillInfo .line{font-weight:700;font-size:18px}
+#skillInfo .primary{min-height:44px;margin-top:14px}
+#content #skillInfo b{font-size:16px}
+#report .castsSummary{display:flex;gap:8px}
+#report .castsSummary button{flex:1;justify-content:flex-start;text-align:left;font-size:13px;padding:6px;background:#111624}
+.castsSummary .skillArt{width:32px}
+#report .line{padding:7px 0}
+#event{line-height:1.5;font-size:13px;max-height:46px;overflow:auto}
+@media(max-width:1180px){
+ #settings{gap:12px;grid-template-columns:1.15fr 1fr}.strategy{padding-left:12px}
+ #slots button{gap:7px;padding:7px}#slots button:after{display:none}
+ #slots .skillArt{width:34px}.slotText b{font-size:13px}
+ .strategy .pair button{padding:7px 2px}.strategy .pair b{font-size:13px}
+ .strategy .pair svg{width:16px}#priority{font-size:11px}.mission{gap:10px}
+}
+@media(min-width:901px) and (max-width:1060px){
+ #settings{display:block}.strategy{margin-top:15px;border:none;padding:0}
+ .strategy .pair button{padding:10px}.mission{font-size:12px}#slots button:after{display:block}
+}
+@media(max-width:700px){
+ .top{display:grid;grid-template-columns:1fr auto;grid-template-rows:54px 39px;height:auto;gap:0}
+ nav{grid-column:span 2;grid-row:2;border-top:1px solid var(--border)}
+ nav button{flex:1;gap:6px}nav svg{display:block;width:16px;height:16px}
+ .brand{font-size:17px}.brand small{font-size:8px;letter-spacing:1.6px}
+ .brand svg{width:32px}
+ #settings{display:flex;flex-direction:column;gap:14px}.strategy{padding:0;border:none}
+ #settings h2{font-size:14px;margin-bottom:6px}
+ #slots button:after{display:block}
+ .mission{gap:7px}.mission span{font-size:0;gap:0}.mission div{border:none;padding:0}.mission #difficulty{padding:3px 6px;gap:4px;font-size:12px}
+ #priority{font-size:12px}
+ .strategy h2{display:none}
+ .strategy .pair button{padding:6px}
+ .skillTabs button{font-size:12px;min-height:38px}
+ #skillGrid{gap:5px;grid-template-columns:repeat(3,1fr);margin:10px 0}
+ #skillGrid button{font-size:12px;gap:4px;padding:7px 0}
+ #skillGrid .skillArt{width:32px}dialog.skills{padding:13px}
+ #spellNotice{font-size:12px;padding:3px 6px;gap:4px}
+ #spellNotice .skillArt{width:16px}.cast{font-size:12px;gap:6px;padding:6px}
+ .cast .skillArt{width:24px}.cast strong{font-size:11px}
+}

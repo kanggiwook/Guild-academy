@@ -1,6 +1,7 @@
 'use strict';
 const $ = selector => document.querySelector(selector);
 const paths = {
+  spark:'M10 3l2.5 7 6.5 2.5-6.5 2.5L10 22l-2.5-7L1 12.5 7.5 10zM19 2v6m-3-3h6m-3 12v4m-2-2h4',
   map:'M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13ZM15 9a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   target:'M21 12a9 9 0 1 1-9-9M17 12a5 5 0 1 1-5-5M12 12l9-9m-4 0v4h4',
   book:'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15',
@@ -21,12 +22,20 @@ const icon = key => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon)));
 const weapons = { sword:['검술','C','검'], spear:['창술','S','창'], bow:['궁술','A','활'] };
 const orders = {guard:'후위 엄호',front:'전열 집중'};
+const skillById = Object.fromEntries(Engine.skills.map(s => [s.id, s]));
+const defaults = {sword:'cleave', spear:'sweep', bow:'rain', magic:'chain'};
+const equipped = {...defaults};
+let difficulty='normal', legacyReplay=false;
+const loadout=()=>[equipped[choice],equipped.magic];
+const levelName=d=>d==='hard'?'어려움':'일반';
+const validPair=r=>Array.isArray(r.loadout)&&r.loadout.length===2&&
+  skillById[r.loadout[0]]?.group===r.weapon&&skillById[r.loadout[1]]?.group==='magic';
 const savedKey='guild-academy.records.1';
 let plan=[], choice='sword', tactic='guard', stats, battle, tick=0, speed=1, paused=false, ended=false;
 let records=[], audio, audible=false;
 try {
   const data=JSON.parse(localStorage.getItem(savedKey));
-  if (Array.isArray(data)) records=data.filter(r=>Object.hasOwn(weapons,r.weapon)&&Object.hasOwn(orders,r.tactic)&&Array.isArray(r.plan)&&r.plan.length===4&&r.plan.every(w=>Object.hasOwn(weapons,w)));
+  if (Array.isArray(data)) records=data.filter(r=>Object.hasOwn(weapons,r.weapon)&&Object.hasOwn(orders,r.tactic)&&Array.isArray(r.plan)&&r.plan.length===4&&r.plan.every(w=>Object.hasOwn(weapons,w))&&(!r.loadout||validPair(r)));
 } catch {}
 function tone(hz, duration=.12) {
   if(!audible) return;
@@ -48,6 +57,7 @@ $('#sound').onclick=()=>{
 };
 const modal=$('dialog');
 function popup(title,html){
+  modal.classList.toggle('skills',title==='스킬 도감');
   $('#modalTitle').textContent=title;
   $('#content').innerHTML=html;
   modal.showModal();
@@ -56,7 +66,7 @@ $('#close').onclick=()=>modal.close();
 $('#help').onclick=()=>popup('플레이 방법',
   '<p><b>1. 레온을 4주간 훈련하세요.</b><br>매주 한 무기를 고릅니다. 적성은 성장 속도에 영향을 주며 숙련도 12부터 성장량이 절반이 됩니다.</p>'+
   '<p><b>2. 출전 무기와 전술을 정하세요.</b><br>훈련한 무기와 다른 무기를 써도 됩니다. 검은 빠른 근접전, 창은 중거리 견제, 활은 원거리 공격에 유리합니다.</p>'+
-  '<p><b>3. 약초사를 지키세요.</b><br>노란 표식이 레온입니다. 전투는 자동으로 진행됩니다. 시간을 되감거나 배속을 바꿔 보세요. 같은 조건이면 결과도 같습니다.</p>');
+  '<p><b>3. 장착 스킬을 누르세요.</b><br>무기 기술과 공통 마법을 하나씩 선택하세요. 조건이 맞으면 자동 발동하며 재사용 대기시간이 있습니다. 목표 옆 난이도 버튼으로 더 강한 적을 만날 수 있습니다.</p><p><b>4. 약초사를 지키세요.</b><br>노란 표식이 레온입니다. 전투는 자동으로 진행됩니다. 시간을 되감거나 배속을 바꿔 보세요. 같은 조건이면 결과도 같습니다.</p>');
 function resultData(b){
   const f=b.frames.at(-1);
   return {win:b.success, hp:f.find(u=>u.id==='herb').hp, time:(b.frames.length-1)/10,
@@ -64,17 +74,22 @@ function resultData(b){
 }
 $('#book').onclick=()=>{
   popup('실습 기록', records.length ? '<small>최근 12회 · 훈련과 전술을 불러와 비교해 보세요.</small>'+records.map((r,i)=>{
-    const data=resultData(Engine.simulate(r.plan.reduce(Engine.train,Engine.initial()),r.weapon,r.tactic));
-    return '<div class="entry"><div class="line"><b>'+(data.win?'성공':'실패')+' · '+weapons[r.weapon][2]+' / '+orders[r.tactic]+'</b><button class="secondary" data-load="'+i+'">불러오기</button></div><small>'+r.plan.map(w=>weapons[w][2]).join(' → ')+'　·　'+data.time+'초　·　약초사 HP '+data.hp+'</small></div>';
+    const data=resultData(Engine.simulate(r.plan.reduce(Engine.train,Engine.initial()),r.weapon,r.tactic,r.loadout,r.difficulty));
+    const build=r.loadout?levelName(r.difficulty)+' · '+r.loadout.map(id=>skillById[id].name).join(' + '):'v0.1 · 스킬 도입 전';
+    return '<div class="entry"><small>'+build+'</small><div class="line"><b>'+(data.win?'성공':'실패')+' · '+weapons[r.weapon][2]+' / '+orders[r.tactic]+'</b><button class="secondary" data-load="'+i+'">'+(r.loadout?'불러오기':'기록 재생')+'</button></div><small>'+r.plan.map(w=>weapons[w][2]).join(' → ')+'　·　'+data.time+'초　·　약초사 HP '+data.hp+'</small></div>';
   }).join(''):'<p>완료한 실습이 없습니다. 4주 훈련 후 수로 실습에 도전하세요.</p>');
   document.querySelectorAll('[data-load]').forEach(el=>el.onclick=()=>{
     const r=records[el.dataset.load];
     plan=r.plan.slice();choice=r.weapon;tactic=r.tactic;
+    difficulty=r.difficulty==='hard'?'hard':'normal';
+    if(r.loadout) [equipped[choice],equipped.magic]=r.loadout;
+    else Object.assign(equipped,defaults);
     modal.close();prepare();
+    if(!r.loadout)startBattle(true);
   });
 };
 function reset(){
-  plan=[];choice='sword';tactic='guard';prepare();
+  plan=[];choice='sword';tactic='guard';difficulty='normal';Object.assign(equipped,defaults);prepare();
 }
 $('#reset').onclick=()=>{
   popup('훈련을 처음부터 시작할까요?', '<p>현재 훈련과 진행 중인 전투를 초기화합니다. 완료한 실습 기록은 유지됩니다.</p><button id="confirm" class="primary">처음부터 시작</button>');
@@ -86,10 +101,15 @@ document.querySelectorAll('[data-tactic]').forEach(el=>el.onclick=()=>{
 });
 function prepare(){
   stats=plan.reduce(Engine.train,Engine.initial());
-  battle=null;tick=0;ended=false;lastIndex=-1;
-  $('#training').hidden=$('#tactics').hidden=false;
+  battle=null;tick=0;ended=false;lastIndex=-1;legacyReplay=false;
+  $('#training').hidden=$('#settings').hidden=false;
   $('#report').hidden=$('#playback').hidden=true;
-  $('.orders h2').innerHTML=icon('flag')+'전술 지시';
+  $('#spellNotice').hidden=true;
+  $('#difficulty').disabled=false;
+  $('#difficulty').classList.toggle('hard',difficulty==='hard');
+  $('#difficulty').textContent=levelName(difficulty);
+  $('#priority').textContent=tactic==='guard'?'약초사를 노리는 습격병부터 제압합니다.':'베테랑과 함께 고블린 전사부터 공격합니다.';
+  renderSlots();
   $('#clock').innerHTML='<i></i> 실습 대기';
   document.querySelectorAll('[data-tactic]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.tactic===tactic));
   const ready=plan.length===4;
@@ -116,17 +136,24 @@ $('#undo').onclick=()=>{choice=plan.pop();prepare()};
 $('#next').onclick=()=>{
   tone(523);setTimeout(()=>tone(784),90);
   if(plan.length<4){plan.push(choice);prepare();return}
-  battle=Engine.simulate(stats,choice,tactic);
+  startBattle(false);
+};
+function startBattle(legacy){
+  legacyReplay=legacy;
+  const pair=legacy?[]:loadout();
+  battle=Engine.simulate(stats,choice,tactic,pair,difficulty);
   tick=0;speed=1;paused=false;ended=false;
-  $('#training').hidden=$('#tactics').hidden=true;
+  $('#training').hidden=$('#settings').hidden=true;
   $('#report').hidden=$('#playback').hidden=false;
-  $('.orders h2').innerHTML=icon('swords')+'실습 관전';
+  $('#difficulty').disabled=true;
+  if(legacy)$('#difficulty').textContent='v0.1';
+  $('#castList').innerHTML=pair.map(id=>'<button class="cast" data-cast="'+id+'" disabled>'+skillIcon(id)+skillById[id].name+'<strong>대기</strong></button>').join('');
   $('#seek').max=battle.frames.length-1;
   $('#speed').textContent='×1';
   $('#report').innerHTML='<h2>'+weapons[choice][2]+' · '+orders[tactic]+'</h2><div id="health"></div><div class="desc">약초사가 쓰러지기 전에 적을 모두 처치하세요.</div>';
   playback();
   $('.picture').scrollIntoView({block:'nearest'});
-};
+}
 function playback(){
   $('#pause').innerHTML=icon(paused?'play':'pause');
   $('#pause').ariaLabel=paused?'재생':'일시정지';
@@ -142,14 +169,29 @@ function finish(){
   paused=true;playback();
   if(ended)return;
   ended=true;
-  records.unshift({plan:plan.slice(),weapon:choice,tactic});
-  records=records.slice(0,12);
-  try{localStorage.setItem(savedKey,JSON.stringify(records))}catch{}
+  if(!legacyReplay){
+    records.unshift({plan:plan.slice(),weapon:choice,tactic,loadout:loadout(),difficulty});
+    records=records.slice(0,12);
+    try{localStorage.setItem(savedKey,JSON.stringify(records))}catch{}
+  }
   const d=resultData(battle);
   tone(d.win?784:190,.4);
-  $('#report').innerHTML='<h2>'+icon('flag')+(d.win?'호위 성공':'호위 실패')+'</h2><p class="desc">'+battle.summary+'</p>'+
+  const breakdown=legacyReplay?'<small>v0.1 · 스킬 도입 전 기록</small>':loadout().map(id=>{
+    const count=battle.casts.filter(c=>c.skill===id).length;
+    return '<button data-highlight="'+id+'" '+(!count?'disabled':'')+'>'+skillIcon(id)+'<span>'+skillById[id].name+'<br><small>'+(count?'▶ '+count+'회 발동':'발동 없음')+'</small></span></button>';
+  }).join('');
+  $('#report').innerHTML='<h2>'+icon('flag')+(d.win?'호위 성공':'호위 실패')+'</h2><p class="desc">'+battle.summary+'</p><div class="castsSummary">'+breakdown+'</div>'+
     '<div><div class="line">출전 조건<strong>'+weapons[choice][2]+' · '+orders[tactic]+'</strong></div><div class="line">레온의 총 피해량<strong>'+d.damage+'</strong></div><div class="line">약초사 체력<strong>'+d.hp+' / 50</strong></div><div class="line">전투 시간<strong>'+d.time+'초</strong></div></div>'+
-    '<div class="actions"><button class="secondary" id="replay">다시 보기</button><button class="secondary" id="change">장비·전술 변경</button></div><button class="primary" id="new">새 훈련 시작</button>';
+    '<div class="actions"><button class="secondary" id="replay">다시 보기</button><button class="secondary" id="change">스킬·전술 변경</button></div><button class="primary" id="new">새 훈련 시작</button>';
+  document.querySelectorAll('[data-highlight]').forEach(btn=>{
+    let n=0;
+    const moments=battle.casts.filter(c=>c.skill===btn.dataset.highlight);
+    btn.onclick=()=>{
+      tick=Math.max(0,moments[n++ % moments.length].tick-4);
+      paused=false;speed=1;$('#speed').textContent='×1';playback();
+      $('.picture').scrollIntoView({block:'nearest'});
+    };
+  });
   $('#new').onclick=reset;$('#change').onclick=prepare;
   $('#replay').onclick=()=>{tick=0;paused=false;playback();$('.picture').scrollIntoView({block:'nearest'})};
 }
@@ -159,7 +201,7 @@ const ctx=$('canvas').getContext('2d');
 ctx.scale(2,2);
 ctx.imageSmoothingEnabled=false;
 const sprites={};
-for(const id of ['bridge','swordman','spearman','bowman','vet','herb','g1','g2','g3']){
+for(const id of ['canal','actors']){
   const img=new Image();
   img.src='assets/'+id+'.png';
   sprites[id]=img;
@@ -176,47 +218,78 @@ function label(text,x,y,color,size=9){
   ctx.lineWidth=4;ctx.lineJoin='round';ctx.strokeStyle='#121122';
   ctx.strokeText(text,2*x,2*y);ctx.fillStyle=color;ctx.fillText(text,2*x,2*y);ctx.restore();
 }
-function scene(time,frame,idx){
-  ctx.drawImage(sprites.bridge,0,0);
-  for(let i=0;i<34;i++){
-    const x=(i*97+time*.006)%480, y=130-(i*31+time*.009)%79;
+const actorRows=['sword','spear','bow','vet','herb','g1','g2','g3'];
+function actor(c,u,weapon,dir,pose,flash){
+  const row=actorRows.indexOf(u.id==='leon'?weapon:u.id);
+  c.save();
+  c.translate(Math.round(u.x),Math.round(u.y));
+  c.fillStyle='#060c18a6';
+  c.beginPath();c.ellipse(0,-1,15,4,0,0,Math.PI*2);c.fill();
+  c.scale(dir,1);
+  if(flash)c.filter='brightness(1.9)';
+  c.drawImage(sprites.actors,pose*80,row*48,80,48,-40,-48,80,48);
+  c.restore();
+}
+function field(time){
+  ctx.drawImage(sprites.canal,0,0);
+  // Falling water, drifting fireflies, embers.
+  for(let i=0;i<50;i++){
+    const x=(i*97+time*.006)%480, y=236-(i*31+time*.009)%202;
     rect(x,y,1,1,'#ffe08ab5');
+    const basin=i%3, left=[134,225,336][basin];
+    const dropX=left+(i*17)%(basin===1?30:11);
+    rect(dropX,48+(i*37+time*.059)%24,1,2+(i%4),'#afffecb0');
   }
-  for(let i=0;i<26;i++)rect((time*.015+i*79)%480,250+i%18,5,1,'#92b2e566');
+  for(const [x,y] of [[90,59],[181,59],[299,59],[390,59],[193,36],[287,36]]){
+    for(let i=0;i<3;i++){
+      const h=(i*7+x+time*.024)%23;
+      rect(x+3*Math.sin(i+h*.24),y-h,1,2,h>14?'#ff92408c':'#ffef7a');
+    }
+  }
+  for(let i=0;i<12;i++)rect(153+(time*.022+i*79)%145,250+i%18,6,1,'#92efd644');
+}
+function scene(time,frame,idx){
+  field(time);
   const events=battle?.events.filter(e=>e.tick>tick-7&&e.tick<tick+3)||[];
+  // Offset the origin to keep the entire fight on the stone path.
+  ctx.save();ctx.translate(0,-24);
   const get=id=>frame.find(v=>v.id===id);
   const prev=battle?.frames[Math.max(idx-1,0)]||frame;
   const units=frame.filter(u=>u.hp).sort((a,b)=>a.y-b.y);
   for(const u of units){
     const {x,y,id}=u;
     const hero=id==='leon',foe=id.startsWith('g');
-    const atk=events.find(e=>e.from===id&&Math.abs(e.tick-tick)<2);
-    const hit=events.find(e=>e.to===id&&tick>=e.tick&&tick-e.tick<1.3);
+    const atk=events.find(e=>e.from===id&&(!e.skill||battle.casts.some(c=>c.skill===e.skill&&c.tick===e.tick))&&Math.abs(e.tick-tick)<2);
+    const hit=events.find(e=>e.to===id&&e.damage>0&&tick>=e.tick&&tick-e.tick<1.3);
     const old=prev.find(v=>v.id===id);
     const walking=Math.abs(x-old.x)+Math.abs(y-old.y)>.2;
-    const dir=atk?(get(atk.to).x<x?-1:1):Math.abs(x-old.x)>.4?Math.sign(x-old.x):foe?-1:1;
-    const bob=Math.sin(time/(walking?68:265)+x*.06);
-    ctx.fillStyle='#160f24a6';ctx.beginPath();ctx.ellipse(x,y-1,15,4,0,0,Math.PI*2);ctx.fill();
-    ctx.save();
-    ctx.translate(Math.round(x+(atk?4*dir:0)),Math.round(y));
-    ctx.scale(dir,1);
-    if(hit)ctx.filter='brightness(2.5)';
-    const h=48+Math.round(bob*(walking?2:1));
-    ctx.drawImage(sprites[hero?choice+'man':id],-32,-h,64,h);
-    ctx.restore();
+    const dir=atk&&atk.from!==atk.to?(get(atk.to).x<x?-1:1):Math.abs(x-old.x)>.4?Math.sign(x-old.x):foe?-1:1;
+    const pose=atk?(tick<atk.tick?6:7):walking?2+Math.floor(time/102)%4:Math.floor((time+id.charCodeAt(0)*60)/310)%2;
+    actor(ctx,u,choice,dir,pose,hit);
     const color=foe?'#ff635e':hero?'#ffda68':'#5ce3b0';
     const width=hero?36:30;
     rect(x-width/2-1,y+2,width+2,5,'#101022');
     rect(x-width/2,y+3,width*u.hp/u.maxHp,2.5,color);
-    if(!battle||hero){
-      label(names[id],x,y+17,hero?'#ffe099':'#fff');
-    }
+    if(u.shield) rect(x-width/2,y+1,Math.min(width,u.shield),2,'#72cfff');
+    if(u.status)label(u.status,x,y-44,'#a8f7ff',8);
+    if(!battle||hero) label(names[id],x,y+17,hero?'#ffe099':'#fff');
     if(hero){
-      const ty=y-53+Math.round(bob*1.5);
+      const ty=y-55+Math.round(Math.sin(time/210)*2);
       for(let j=0;j<5;j++)rect(x-5+j,ty+j,10-2*j,1,j<2?'#fff7c9':'#ffcc4a');
     }
   }
+  for(const cast of battle?.casts||[]){
+    const age=(tick-cast.tick)/10;
+    if(age<-.28||age>.8)continue;
+    const targetIds=new Set([cast.to]);
+    for(const e of battle.events){
+      if(e.tick===cast.tick&&e.skill===cast.skill)targetIds.add(e.to);
+    }
+    if(cast.skill==='haste')for(const u of units)if(!u.id.startsWith('g'))targetIds.add(u.id);
+    Effects.draw(ctx,skillById[cast.skill],get(cast.from),get(cast.to),age,[...targetIds].map(get));
+  }
   for(const e of events){
+    if(e.skill)continue;
     const a=get(e.from),b=get(e.to),p=tick-e.tick;
     const color=e.from.startsWith('g')?'#ff8359':'#ffdf80';
     const shot=e.from==='g2'||(e.from==='leon'&&choice==='bow');
@@ -250,14 +323,25 @@ function scene(time,frame,idx){
         rect(b.x+Math.cos(j*2.1)*rad,b.y-19+Math.sin(j*2.1)*rad,3,2,'#fff8d3');
       }
     }
-    label('−'+e.damage,b.x,b.y-37-p*2,color,11);
   }
+  const stack={};
+  for(const e of events){
+    const p=tick-e.tick;
+    if(p<0||(!e.damage&&!e.heal))continue;
+    const u=get(e.to);
+    const n=stack[e.to]||0;
+    stack[e.to]=n+1;
+    const color=e.heal?'#78ffac':e.from.startsWith('g')?'#ff816f':e.skill?'#ffe86b':'#fff';
+    label(e.heal?'+'+e.heal:'−'+e.damage,u.x+(n%2?10:-5),u.y-35-p*2-11*n,color,e.skill?12:10);
+  }
+  ctx.restore();
 }
 let last=performance.now(),lastIndex=-1;
 function loop(now){
   const dt=Math.min(100,now-last);
   last=now;
-  if(!modal.open){
+  if(modal.open) drawDemo(now);
+  else{
     if(battle&&!paused) tick=Math.min(battle.frames.length-1,tick+dt*speed/100);
     const idx=Math.floor(tick);
     // Interpolate movement only. Health and combat events stay on the fixed simulation tick.
@@ -266,13 +350,14 @@ function loop(now){
       x:u.x+(next[i].x-u.x)*(tick-idx),y:u.y+(next[i].y-u.y)*(tick-idx)
     })):battle?.frames[idx]||readyFrame;
     if(battle&&lastIndex!==idx){
+      updateCasts(idx);
       $('#clock').textContent=(idx/10).toFixed(1)+' / 24초';
       $('#seek').value=idx;
       const ev=battle.events.findLast(e=>e.tick<=idx);
       const hits=ev?battle.events.filter(e=>e.tick===ev.tick).map(e=>e.text).join('　·　'):'';
       $('#event').textContent=ev?(ev.tick/10).toFixed(1)+'초　'+hits:'호위 실습이 시작되었습니다.';
       if(ev&&ev.tick>lastIndex&&!paused)tone(ev.from==='leon'?300:120,.06);
-      if(!ended)$('#health').innerHTML=frame.map(u=>'<div class="line">'+names[u.id]+'<strong>'+u.hp+' / '+u.maxHp+'</strong></div>').join('');
+      if(!ended)$('#health').innerHTML=frame.map(u=>'<div class="line">'+names[u.id]+' <small>'+(u.status||'')+'</small><strong>'+(u.shield?'◈ '+u.shield+'　':'')+u.hp+' / '+u.maxHp+'</strong></div>').join('');
       if(idx===battle.frames.length-1)finish();
     }
     lastIndex=battle?idx:-1;
@@ -280,5 +365,3 @@ function loop(now){
   }
   requestAnimationFrame(loop);
 }
-prepare();
-requestAnimationFrame(loop);
