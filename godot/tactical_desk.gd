@@ -10,6 +10,7 @@ var plan_retry=false
 var scout=null
 
 func begin_plan(retry):
+	exam_honors=false
 	plan_retry=retry
 	plan_index=0
 	plan_slot=0
@@ -25,6 +26,7 @@ func begin_plan(retry):
 	go("planning")
 
 func cancel_plan():
+	exam_honors=false
 	plan_setup=[]
 	scout=null
 	if plan_retry: go("result")
@@ -34,6 +36,20 @@ func _student(member):
 	for p in g.group:
 		if p.id==member.id: return p
 	return {}
+
+func choose_honors(enabled):
+	if not plan_setup or plan_retry or not plan_setup[5] or not s.can_honors(): return
+	exam_honors=enabled
+	# Keep staged equipment and formation intact while switching modes.
+	plan_setup.resize(6)
+	if enabled: plan_setup.append(true)
+
+func _exam_options():
+	var available=s.can_honors()
+	label(729,134,S.AREAS[plan_setup[2]]+"   ·   분기 실습",18,WHITE)
+	label(729,168,"심화 성공   ·   명성 +2와 졸업 기록" if available else "첫 도전 종료   ·   정규 재실습",17,GOLD)
+	btn(1092,138,146,62,"정규",func(): choose_honors(false),0 if exam_honors else 2,20)
+	btn(1251,138,152,62,"심화",func(): choose_honors(true),-1 if not available else 2 if exam_honors else 0,20)
 
 func confirm_plan():
 	if not plan_setup: return
@@ -75,7 +91,15 @@ func planning():
 	header("모의전 준비" if plan_retry else "출전 준비",where+"   /   위험 %d"%plan_setup[3])
 	for i in 3:
 		btn(36+226*i,139,212,61,["배치 · 지시","액티브 편성","정찰 보고서" if scout else "지역 정보"][i],func(): plan_view=i; page=0,2 if plan_view==i else 0,19)
-	label(729,152,"동일 전장   /   보상과 성장 기록 없음" if plan_retry else S.AREAS[plan_setup[2]]+("   ·   우두머리" if plan_setup[4] else "")+("   ·   정찰 완료" if scout else ""),20,GOLD,668,2,true)
+	var optional=plan_setup[5] and plan_setup[3]>=2 and not plan_retry
+	if optional:
+		_exam_options()
+	elif plan_retry:
+		var replay="심화 실습" if plan_setup.size()>6 and plan_setup[6] else "동일 전장"
+		label(729,152,replay+"   /   보상과 성장 기록 없음",20,GOLD,668,2,true)
+	else:
+		var caption=S.AREAS[plan_setup[2]]+("   ·   우두머리" if plan_setup[4] else "")+("   ·   정찰 완료" if scout else "")
+		label(729,152,caption,20,GOLD,668,2,true)
 	if plan_view==2:
 		_recon()
 	else:
@@ -93,8 +117,14 @@ func planning():
 		if plan_view==0: _formation_panel(current)
 		else: _skill_panel(current)
 	btn(36,804,254,69,"결과로 돌아가기" if plan_retry else "취소",cancel_plan,0,20)
-	label(315,823,"모의전 변경 사항은 학생에게 저장되지 않습니다." if plan_retry else "출전하면 학생별 배치와 지시, 액티브 편성을 기억합니다.",18,FAINT)
-	btn(1045,804,359,69,"모의전 시작" if plan_retry else "전투 시작",confirm_plan,1,22)
+	if optional and s.can_honors():
+		var k=plan_setup[3]-2
+		label(313,801,"심화    ·    적 체력 +%d%%   /   공격 +%d   /   증원 부대와 우두머리 호위 주술사"%[Battle.HONORS_HEALTH[k],Battle.HONORS_DAMAGE[k]],17,GOLD,726)
+		label(313,837,"우두머리 체력 50%에 호위가 보호막 시전   /   첫 도전만 가능, 실패 후 정규 재도전",16,FAINT,726)
+	else:
+		label(315,823,"모의전 변경 사항은 학생에게 저장되지 않습니다." if plan_retry else "출전하면 학생별 배치와 지시, 액티브 편성을 기억합니다.",18,FAINT)
+	var start="모의전 시작" if plan_retry else "심화 실습 시작" if exam_honors else "정규 실습 시작" if optional else "전투 시작"
+	btn(1045,804,359,69,start,confirm_plan,1,22)
 
 func _formation_panel(current):
 	box(396,224,510,552)
@@ -195,7 +225,9 @@ func _recon():
 			var id=Battle.BIOMES[area][i]
 			label(801,331+65*i,Battle.MONSTERS[id][0],19,WHITE)
 			label(1158,331+65*i,"원거리" if Battle.MONSTERS[id][3]>100 else "근거리",18,FAINT)
-		paragraph(798,607,"야영하면 다음 전투의 적 구성과 각 무리의 출발 위치를 확인할 수 있습니다." if not plan_setup[5] else "분기 실습은 정찰 없이 시작합니다. 실습 후 모의전에서 적의 배치를 확인하세요.",555,18,BLUE,30)
+		if exam_honors:
+			paragraph(798,607,"첫 교전부터 증원이 옵니다. 적의 호위를 먼저 쓰러뜨리거나 기절시키면 우두머리의 최대 체력 35%에 달하는 보호막을 막을 수 있습니다.",555,18,GOLD,30)
+		else: paragraph(798,607,"야영하면 다음 전투의 적 구성과 각 무리의 출발 위치를 확인할 수 있습니다." if not plan_setup[5] else "분기 실습은 정찰 없이 시작합니다. 실습 후 모의전에서 적의 배치를 확인하세요.",555,18,BLUE,30)
 		center(55,734,680,"미정찰   /   실제 적과 장애물은 전투에서 확인하세요.",16,FAINT)
 		return
 	for r in scout.blocks: draw_rect(Rect2(rect.position+r.position*k,r.size*k),Color("273540"))

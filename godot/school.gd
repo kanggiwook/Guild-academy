@@ -2,6 +2,7 @@ extends RefCounted
 
 const Affinity = preload("res://affinity.gd")
 const Modules = preload("res://modules.gd")
+const Milestones = preload("res://milestones.gd")
 const Advising = preload("res://advising.gd")
 const Research = preload("res://research.gd")
 const Loadout = preload("res://loadout.gd")
@@ -16,8 +17,8 @@ const TACTICS = {"adaptive":"균형", "flank":"측면 돌파", "kite":"거리 �
 const PATHS = {"royal":"왕립 길드", "north":"북부 길드", "east":"동부 탐사단", "teacher":"아카데미 교관", "hero":"소속 모험가"}
 const JOBS = [["밀수단의 숨은 부두","수문 아래의 울음","무너진 둑길"],["빛바랜 석판","묻힌 제단","발굴대의 실종"],["봉화대 탈환","눈보라 속 발자국","빙벽의 동굴"],["방벽 재건","황혼의 초소","고성의 지하실"]]
 const VETS = [["에르만","shield",139,"hold"],["리엔","bow",140,"kite"],["이리스","staff",141,"adaptive"],["표르","axe",142,"flank"]]
-const SAVE_PATH = "user://guild_15.save"
-const SAVES = [SAVE_PATH,"user://guild_13.save","user://guild_12.save","user://guild_11.save","user://guild_10.save","user://guild_09.save"]
+const SAVE_PATH = "user://guild_16.save"
+const SAVES = [SAVE_PATH,"user://guild_15.save","user://guild_13.save","user://guild_12.save","user://guild_11.save","user://guild_10.save","user://guild_09.save"]
 
 static func has_save_file():
 	return SAVES.any(func(path):return FileAccess.file_exists(path))
@@ -51,7 +52,7 @@ func resume(path=SAVE_PATH):
 	var file = FileAccess.open(path, FileAccess.READ)
 	if not file: return false
 	var data = file.get_var()
-	if not data is Dictionary or data.get("version") not in [9,10,11,12,13,15]: return false
+	if not data is Dictionary or data.get("version") not in [9,10,11,12,13,15,16]: return false
 	var people=data.roster+data.group
 	for item in data.alumni: people.append(item.p)
 	for offer in data.offers+[data.trip]:
@@ -66,7 +67,7 @@ func resume(path=SAVE_PATH):
 		Research.upgrade(p)
 		if p not in data.group: auto_evolve(p)
 	for p in people: Advising.initialise(p)
-	data.version=15
+	data.version=16
 	g = data
 	return true
 
@@ -80,11 +81,12 @@ func shuffle_copy(list):
 	return values
 
 func new_game(seed_value):
-	g = {"version":15,"guides":{},"seed":seed_value,"year":1,"week":1,"gold":300,"renown":0,"quota":0,"group":[],"roster":[],"alumni":[],"world":[1,2,2,3],"trade":[50,50,50,50],"trust":[50,50,50,50],"pending":{},"used":[],"log":[],"build":[0,0,0],"event":{},"trip":{},"selected":[],"attempt":0,"offers":[],"paths":[]}
+	g = {"version":16,"guides":{},"seed":seed_value,"year":1,"week":1,"gold":300,"renown":0,"quota":0,"group":[],"roster":[],"alumni":[],"world":[1,2,2,3],"trade":[50,50,50,50],"trust":[50,50,50,50],"pending":{},"used":[],"log":[],"build":[0,0,0],"event":{},"trip":{},"selected":[],"attempt":0,"offers":[],"paths":[]}
 	intake()
 
 func intake():
 	rng.seed = g.seed + g.year * 91
+	g.erase("rematch")
 	g.group = []
 	g.selected = []
 	g.roster = []
@@ -126,6 +128,7 @@ func enroll():
 		if i<0 or i>=g.roster.size() or g.selected.count(i)!=1: return false
 	if budget()<0: return false
 	for i in g.selected:
+		g.roster[i].entry=Milestones.entry(g.roster[i])
 		g.group.append(g.roster[i])
 		g.gold -= g.roster[i].cost
 	g.roster = []
@@ -269,7 +272,7 @@ func advance(field_ids=[],win=true):
 	notes=[]
 	rng.seed = g.seed+g.year*1327+g.week*511
 	for p in g.group:
-		var previous = {"known":p.known.size(),"levels":p.levels.duplicate(),"stats":p.stats.duplicate(),
+		var previous = {"focus":p.focus,"xp":p.xp.get(p.focus,0),"known":p.known.size(),"levels":p.levels.duplicate(),"stats":p.stats.duplicate(),
 			"fatigue":p.fatigue,"mana":p.mana,"injury":p.injury}
 		if p.id in field_ids:
 			study(p,p.weapon,true)
@@ -314,6 +317,7 @@ func advance(field_ids=[],win=true):
 		g.used.append(g.event.id)
 	for msg in notes: log_entry(msg)
 	g.week+=1
+	if g.get("rematch",{}).get("expires",53)<g.week: g.erase("rematch")
 	for msg in Advising.weekly(g,skills): log_entry(msg)
 	if g.week==53:
 		for p in g.group:
@@ -346,6 +350,45 @@ func resolve_event(choice):
 	log_entry(e.title+"  ·  "+action.result)
 	g.event={}
 	offers()
+
+# A retreat can be revisited once. The contract seed and room stay fixed,
+# but the team uses today's stats, skills and fatigue. No previous loot.
+func rematch_deadline():
+	var last=g.week
+	var left=3
+	while left>0 and last<51:
+		last+=1
+		if last%13: left-=1
+	return last
+
+func can_revisit():
+	var r=g.get("rematch",{})
+	if not r or g.event or g.trip or g.week%13==0 or g.week>r.expires: return false
+	for id in r.ids:
+		if not g.group.any(func(p):return p.id==id and not p.injury): return false
+	return true
+
+func revisit():
+	if not can_revisit(): return false
+	g.trip=g.rematch
+	g.erase("rematch")
+	log_entry("%s  ·  %d번 방 재도전  /  %d주 차 철수 지점"%[g.trip.name,g.trip.room+1,g.trip.retreat])
+	return true
+
+func _remember_retreat(t,units):
+	if g.week>=51 or t.get("returning",false): return
+	var r=t.duplicate(true)
+	r.returning=true
+	r.retreat=g.week
+	r.expires=rematch_deadline()
+	r.wounds={}
+	r.rest=0
+	r.loot=0
+	r.scouted=true
+	r.enemy_left=units.filter(func(u): return u.get("side",0)==1 and u.get("hp",0)>0).size()
+	r.fallen=units.filter(func(u): return u.get("side",0)==0 and u.get("hp",1)<=0).map(func(u):return u.get("name",""))
+	g.rematch=r
+	log_entry("재도전 가능  ·  %s  /  %d주까지 같은 대원으로 복귀 가능"%[r.name,r.expires])
 
 func depart(i,indices):
 	if g.week%13==0 or g.week>52 or indices.is_empty() or g.trip or g.event: return false
@@ -386,12 +429,17 @@ func party():
 		party_list.back().tactic=g.trip.get("escort_tactic",party_list.back().tactic)
 	return party_list
 
-func encounter():
+func can_honors():
+	return not g.trip and g.week in [26,39,52] and g.attempt==0
+
+func encounter(honors=false):
 	if g.trip:
 		var t = g.trip
 		return [t.seed+t.room*73,party(),t.area,t.rank,t.room==t.rooms.size()-1,false]
 	var q = int(g.week/13.0)-1
-	return [g.seed+g.year*712+q,party(),AREAS.keys()[q],q+1,q==3,true]
+	var setup=[g.seed+g.year*712+q,party(),AREAS.keys()[q],q+1,q==3,true]
+	if honors and can_honors(): setup.append(true)
+	return setup
 
 func reward_parts(t):
 	var r=AREAS.keys().find(t.area)
@@ -414,7 +462,8 @@ func room_action(action):
 	else: return
 	t.room+=1
 
-func resolve_battle(success,units):
+func resolve_battle(success,units,honors=false):
+	if honors and not can_honors(): return
 	if not g.group or g.week>52 or (not g.trip and g.week%13!=0): return
 	record_encounter(success,units)
 	if not g.trip:
@@ -424,7 +473,13 @@ func resolve_battle(success,units):
 		for p in g.group:
 			for u in units:
 				if u.id==p.id: p.merit+=roundi((u.get("damage_done",0)+u.get("healing_done",0))/40.0)
-		log_entry("분기 실습 통과  ·  운영 지원금 50 G")
+		if honors and can_honors():
+			for p in g.group:
+				if not p.has("honors"): p.honors=[]
+				if g.week not in p.honors: p.honors.append(g.week)
+			g.renown+=2
+			log_entry("심화 실습 우수 수료  ·  추가 명성 +2  ·  운영 지원금 50 G")
+		else: log_entry("분기 실습 통과  ·  운영 지원금 50 G")
 		g.renown+=4
 		advance(g.group.map(func(p): return p.id))
 		return
@@ -441,7 +496,8 @@ func resolve_battle(success,units):
 		g.world[i]=maxi(1,g.world[i]-1)
 		g.gold+=t.pay+t.loot
 		g.renown+=t.rank
-	log_entry(t.name+(" 완수  ·  +%d G"%(t.pay+t.loot) if success else " 철수  ·  현장 경험 획득"))
+	if not success: _remember_retreat(t,units)
+	log_entry(("재도전  ·  " if t.get("returning",false) else "")+t.name+(" 완수  ·  +%d G"%(t.pay+t.loot) if success else " 철수  ·  현장 경험 획득"))
 	g.trip={}
 	advance(t.ids,success)
 
@@ -452,6 +508,7 @@ func choices():
 func assign(path):
 	if g.week!=53 or path not in choices(): return
 	var p = g.group[g.paths.size()]
+	var report=Milestones.snapshot(p,g.year,path,g.paths.size()+1,choices().size()==1)
 	var fee = {"royal":40,"north":90,"east":75,"teacher":0,"hero":0}[path]+(p.known.size() if path in ["north","east"] else 0)
 	g.gold+=fee
 	if path=="royal": g.quota+=1
@@ -460,7 +517,7 @@ func assign(path):
 	p.fatigue=0
 	p.injury=0
 	g.paths.append(path)
-	g.alumni.push_front({"p":p,"path":path,"until":g.year*52+52 if path in ["royal","north","east"] else 0,"history":["%d기 졸업  ·  %s"%[g.year,PATHS[path]]]})
+	g.alumni.push_front({"yearbook":report,"p":p,"path":path,"until":g.year*52+52 if path in ["royal","north","east"] else 0,"history":["%d기 졸업  ·  %s"%[g.year,PATHS[path]]]})
 	log_entry(p.name+"  ·  "+PATHS[path]+" 계약  +%d G"%fee)
 	if g.paths.size()==3:
 		g.year+=1
@@ -473,7 +530,7 @@ func assign(path):
 func record_encounter(success,units):
 	var area=g.trip.area if g.trip else AREAS.keys()[int(g.week/13.0)-1]
 	var week_id="%d기 %02d주"%[g.year,g.week]
-	var location="%s   %s · %s"%[week_id,AREAS[area],"%d번 방"%(g.trip.room+1) if g.trip else "분기 실습"]
+	var location="%s   %s · %s"%[week_id,AREAS[area],(("%d번 방"%(g.trip.room+1))+(" 재도전" if g.trip.get("returning",false) else "")) if g.trip else "분기 실습"]
 	var roster={}
 	for p in g.group: roster[p.id]=p
 	for entry in g.alumni: roster[entry.p.id]=entry.p
@@ -585,7 +642,11 @@ func _record_lesson(p,previous,field,win):
 		if p.stats[key]>previous.stats[key]: gains[key]=p.stats[key]-previous.stats[key]
 	if p.mana>previous.mana: gains["마력"]=snappedf(p.mana-previous.mana,0.1)
 	if not p.has("studies"): p.studies=[]
-	p.studies.append({"week":g.week,"year":g.year,"planned":p.plan[g.week-1],"course":course,
+	var progress=0
+	if previous.focus in skills:
+		var total=int(skills[previous.focus].need) if previous.focus in p.known else p.xp.get(previous.focus,0)
+		progress=maxi(0,total-previous.xp)
+	p.studies.append({"focus":previous.focus,"focus_gain":progress,"week":g.week,"year":g.year,"planned":p.plan[g.week-1],"course":course,
 		"field":field,"exam":g.week%13==0,"win":win if field else false,
 		"recovering":previous.injury>0,"injured":p.injury>0,"gains":gains,
 		"fatigue":p.fatigue-previous.fatigue,"learned":p.known.slice(previous.known)})

@@ -25,6 +25,8 @@ const MONSTERS := {
 	"shaman": ["재무늬 주술사", 76, 11, 189, 17, 5.0],
 	"golem": ["이음새 골렘", 126, 19, 63, 21, 4.8],
 }
+const HONORS_HEALTH = [9,19,50]
+const HONORS_DAMAGE = [1,2,4]
 const BIOMES := {
 	"canal": ["slime","wolf","bat","orc"],
 	"ruins": ["bat","golem","shaman","slime"],
@@ -43,6 +45,7 @@ var tick := 0
 var limit := 1200
 var finished := false
 var success := false
+var honors := false
 var summary := ""
 
 var _rng := RandomNumberGenerator.new()
@@ -61,7 +64,7 @@ var _exam := false
 var _mission := ""
 var _strength := 1.0
 
-func setup(seed_value: int, party: Array, mission: String, rank: int, boss: bool, exam: bool = false) -> void:
+func setup(seed_value: int, party: Array, mission: String, rank: int, boss: bool, exam: bool = false, honors_mode: bool = false) -> void:
 	_rng.seed = seed_value
 	tick = 0
 	finished = false
@@ -70,6 +73,7 @@ func setup(seed_value: int, party: Array, mission: String, rank: int, boss: bool
 	_next_search = -1
 	_rest_until = 0
 	_exam = exam
+	honors = honors_mode and exam and rank in [2,3,4]
 	_mission = mission if BIOMES.has(mission) else "canal"
 	_rank = clampi(rank, 1, 4 if exam else 3)
 	_strength = 0.65 + 0.175 * clampi(party.size(), 1, 4)
@@ -89,6 +93,9 @@ func setup(seed_value: int, party: Array, mission: String, rank: int, boss: bool
 		"flanks":0, "retreats":0, "cover_moves":0, "blocked":0, "mud_ticks":0,
 		"distance":0.0, "damage":0, "healing":0, "casts":0,
 		"telegraphs":0,"interrupts":0,"dodges":0,"heavy_hits":0}
+	if honors:
+		metrics.honors_supports = 0
+		metrics.honors_barriers = 0
 	var flip_x := _rng.randf() < 0.5
 	var flip_y := _rng.randf() < 0.5
 	var start := Vector2(218, 770 + _rng.randf_range(-165, 165))
@@ -112,7 +119,7 @@ func setup(seed_value: int, party: Array, mission: String, rank: int, boss: bool
 		p = _dry_home(p,52)
 		safe.append(p)
 		packs.append({"id":i,"home":p,"center":p,"destination":p,"state":"patrol",
-			"boss":boss and i == count-1,"members":[],"last_seen":-100,"last_pos":p,
+			"boss":(boss or honors) and i == count-1,"members":[],"last_seen":-100,"last_pos":p,
 			"alerted":false,"patrol_at":0,"visible":false})
 	_build_field(safe)
 	var assigned := Orders.formation(party)
@@ -306,15 +313,23 @@ func _spawn(pack: Dictionary, size: int) -> void:
 	if not _exam and size<4:
 		rate *= 0.85 if _rank==3 else 0.92
 	var hp_scale := _strength * rate
+	if honors:
+		hp_scale *= 1.0+HONORS_HEALTH[_rank-2]/100.0
+		if pack.boss: count += 1
 	for i in count:
 		var species: String = kinds[_rng.randi_range(0,kinds.size()-1)]
 		var chief: bool = pack.boss and i==0
 		if chief:
 			species = "golem" if _mission in ["ruins","citadel"] else "orc"
+		var escort:bool = honors and pack.boss and i==count-1
+		if escort: species = "shaman"
 		var data: Array = MONSTERS[species]
 		var hp := roundi(data[1]*hp_scale*((1.82 if _rank==1 else 2.08) if chief else 1.0))
 		var pos: Vector2 = pack.home + Vector2.from_angle(i*TAU/count)*46
 		var u := _unit("mob_%d_%d"%[pack.id,i],("우두머리 " if chief else "") + data[0],pos,1,hp)
+		if escort:
+			u.name = "호위 주술사"
+			u.escort = true
 		u.pack = pack.id
 		u.species = species
 		u.boss = chief
@@ -325,6 +340,8 @@ func _spawn(pack: Dictionary, size: int) -> void:
 		u.interval = int(data[4])
 		var bonus: int = [3,5,6,7][_rank-1] if _exam else [3,5,9][_rank-1]
 		u.damage = int(data[2])+bonus+(3 if chief else 0)
+		if honors:
+			u.damage += HONORS_DAMAGE[_rank-2]
 		u.armor = 2 if species=="golem" else 0
 		u.tactic = "kite" if u.range>110 else "flank" if species=="wolf" else "adaptive"
 		u.intent = "순찰"
@@ -537,6 +554,25 @@ func _engage(pack: Dictionary, contact: Dictionary) -> void:
 	if pack.alerted:
 		return
 	pack.alerted = true
+	if honors and metrics.honors_supports==0:
+		# The first contact raises a single alarm. The nearest patrol has to
+		# physically march to the sighting, and cannot summon another wave.
+		var backup := {}
+		var nearest := INF
+		for other in packs:
+			if other.state!="patrol" or other.boss: continue
+			var d:float = other.center.distance_to(contact.pos)
+			if d<nearest:
+				backup=other
+				nearest=d
+		if backup:
+			backup.state="support"
+			backup.alerted=true
+			backup.last_seen=tick
+			backup.destination=contact.pos
+			metrics.supports+=1
+			metrics.honors_supports+=1
+			return
 	for other in packs:
 		if other.state=="patrol" and other.center.distance_to(pack.center)<510:
 			other.state = "support"
@@ -568,6 +604,8 @@ func _update_packs() -> void:
 			_engage(pack,contact)
 		elif pack.state in ["engage","support"]:
 			var patience := 37 if pack.state=="engage" else 64
+			if honors and pack.state=="support" and pack.alerted:
+				patience=155
 			if tick-pack.last_seen>patience:
 				pack.state = "return"
 				pack.destination = pack.home
@@ -810,6 +848,14 @@ func _damage(u: Dictionary, t: Dictionary, amount: int, skill: String = "") -> v
 		t.interval = maxi(7,t.interval-4)
 		t.damage += 3
 		t.special_at = mini(t.special_at,tick+12)
+		# Only the designated escort can react. Eliminating or stunning the
+		# shaman before the health threshold prevents this one-time shield.
+		if honors:
+			for ally in packs[t.pack].members:
+				if ally.get("escort",false) and ally.hp>0 and not _has(ally,"stun") and clear_line(ally.pos,t.pos):
+					_shield(ally,t,roundi(t.max_hp*0.35),"")
+					metrics.honors_barriers+=1
+					break
 	if t.side==0 and t.hp>0 and t.hp<=t.max_hp*0.35:
 		t.feats.desperate = 1
 	for owner in absorbed:

@@ -1,4 +1,4 @@
-extends "res://term.gd"
+extends "res://weekly.gd"
 
 func counseling():
 	header("학생 상담","%s 학기    /    %02d주 · 52주"%[season(),g.week])

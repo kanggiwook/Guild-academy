@@ -1,4 +1,4 @@
-extends "res://tactical_desk.gd"
+extends "res://intake_desk.gd"
 
 func go(where):
 	if where in ["pattern","journal"]: reset_term()
@@ -44,6 +44,7 @@ func _draw():
 		"analysis": analysis()
 		"pattern": pattern()
 		"journal": journal()
+		"weekly": week_review()
 		"counsel": counseling()
 		"planning": planning()
 		"debrief": debrief()
@@ -56,6 +57,7 @@ func _draw():
 			module_detail()
 		"research","records","naming","blueprint","evolution": workshop()
 		"guild": guild()
+		"rematch": rematch_board()
 		"buildings": admin()
 		"archive","alumnus": archive()
 		"event": incident()
@@ -70,6 +72,9 @@ func _draw():
 
 func back_screen():
 	buttons.clear()
+	if mode=="recruit" and intake_compare_open:
+		intake_compare_open=false
+		return
 	if drawer:
 		drawer=false
 		return
@@ -79,10 +84,14 @@ func back_screen():
 	match mode:
 		"settings": go(settings_return)
 		"confirm": go("title")
+		"rematch": go("guild")
 		"planning": cancel_plan()
 		"debrief": go("result")
 		"result":
 			if rehearsing: restore_official()
+		"weekly":
+			if weekly_switch: weekly_switch={}
+			else: home()
 		"pattern": go("student")
 		"journal": go("analysis")
 		"counsel","guild","student","analysis","buildings","archive","skills": home()

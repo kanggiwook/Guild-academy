@@ -130,5 +130,127 @@ func _initialize():
 	test_observations()
 	test_save()
 	test_school_integration()
+	test_distinct()
+	test_field_goal()
+	test_final_term()
 	print("Advising checks ",checks,", failures ",failed)
 	quit(int(failed>0 or checks<100))
+
+const FONT=preload("res://art/kr.otf")
+func width(text,size):
+	return FONT.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
+
+func check_fit(request):
+	var lines=1
+	var text=""
+	for word in ("“%s”"%request.quote).split(" "):
+		if width(text+" "+word,22)>858:
+			lines+=1
+			text=""
+		text+=(" " if text else "")+word
+	check(lines<=2,"counsel quote fits")
+	check(request.options.size()==3 and request.options.back().key=="listen","always two goals and a listening option")
+	for choice in request.options:
+		check(width(choice.title,18)<=245,"weekly and counsel titles fit "+choice.title)
+		check(width(choice.hint,16)<=490,"goal hint fits "+choice.hint)
+
+func test_distinct():
+	var s=intake()
+	var g=s.g
+	var quotes=[]
+	for i in 3:
+		var p=g.group[i]
+		p.advice.voice="동료애"
+		p.weapon="sword"
+		p.plan[i]="sword"
+		g.week=i+2
+		s.learn(p,s.skills.overhead)
+		A.weekly(g,s.skills)
+		var r=p.advice.request
+		check_fit(r)
+		check("내려찍기" in r.quote and r.quote not in quotes,"same skill and temperament, distinct voices")
+		quotes.append(r.quote)
+		A.respond(p,g.week,2)
+	for p in g.group:
+		p.advice.goal={"title":"마력 키우기","state":"met","key":"magic"}
+		p.advice.reviews=[{"title":"마력 키우기","state":"met"}]
+		p.advice.last_options=["마력 키우기","검 집중 훈련"]
+		p.talent="마력"
+		p.fatigue=12
+		p.plan.fill("control")
+		p.chronicle.casts.clear()
+		p.stats["협동"]=1
+	for week in [15,16,17]:
+		g.week=week
+		A.weekly(g,s.skills)
+	for p in g.group:
+		var r=p.advice.request
+		check_fit(r)
+		check(r.options[0].key=="cast" and r.options[0].id=="overhead","recent usable skill first")
+		check(r.options[1].key=="class" and r.options[1].id=="drill","addresses a real weakness")
+		check("마력 키우기" in r.quote and "내려찍기" in r.quote,"previous achievement and technique recalled")
+		check("마력 키우기" not in p.advice.last_options and "검 집중 훈련" not in p.advice.last_options,"exclude both prior suggestions")
+
+func test_field_goal():
+	var s=intake()
+	var g=s.g
+	var p=g.group[0]
+	p.weapon="sword"
+	p.fatigue=0
+	s.learn(p,s.skills.overhead)
+	s.learn(p,s.skills.rain)
+	s.learn(p,s.skills.mend)
+	g.week=16
+	A.weekly(g,s.skills)
+	check(p.advice.request.options[0].id=="overhead","ignores conditional heal and incompatible bow")
+	A.respond(p,16,0)
+	A.combat(g,[{"id":p.id,"cast_counts":{"overhead":0}},{"id":g.group[1].id,"cast_counts":{"overhead":1}}],true)
+	g.week=17
+	A.weekly(g,s.skills)
+	check(not p.advice.goal.done,"another student's cast gives no credit")
+	var units=[{"id":p.id,"cast_counts":{"overhead":3}}]
+	g.week=26
+	A.combat(g,units,false)
+	A.combat(g,units,true)
+	check(p.advice.reviews.is_empty(),"exam retries cannot settle twice")
+	g.week=27
+	A.weekly(g,s.skills)
+	A.weekly(g,s.skills)
+	check(p.advice.reviews.size()==1 and p.advice.trust==55 and p.advice.goal.done==1,"first cast credited once")
+	p.chronicle.casts.overhead=4
+	p.chronicle.mastery.overhead=72
+	p.advice.erase("last_options")
+	g.week=30
+	A.weekly(g,s.skills)
+	var r=p.advice.request
+	check_fit(r)
+	check(r.options[0].key=="mastery" and "4회" in r.quote,"prior use recalled after legacy load")
+	A.respond(p,30,0)
+	p.plan[29]="sword"
+	s.advance()
+	check(p.advice.goal.state=="met","weapon class advances technique mastery")
+	p.chronicle.mastery.overhead=100
+	check(A._technique(p,s.skills,false).get("id")!="overhead","no capped mastery goal")
+
+func test_final_term():
+	var s=intake()
+	var g=s.g
+	var p=g.group[0]
+	g.week=50
+	p.stats["제어"]=0
+	p.plan[49]="control"
+	p.plan[50]="control"
+	p.advice.last_options=["회복에 집중","검 집중 훈련"]
+	A.weekly(g,s.skills)
+	var r=p.advice.request
+	check_fit(r)
+	check(r.expires==50 and r.due==52,"late enrolment uses actual remaining weeks")
+	check(r.options[0].key=="class" and r.options[0].id=="control","late two-week course")
+	check(r.options.all(func(o):return o.need<=2 and o.key!="magic"),"no three-week goals at deadline")
+	A.respond(p,g.week,0)
+	s.advance()
+	check(p.advice.goal.done==1,"first actual lesson")
+	s.advance()
+	check(p.advice.goal.state=="met","completed before final exam")
+	s.advance(g.group.map(func(person):return person.id))
+	check(g.week==53 and not A.pending(p) and p.advice.reviews.size()==1,"no graduate invitation")

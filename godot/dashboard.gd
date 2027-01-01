@@ -8,7 +8,7 @@ func floor_image(area):
 
 const LINKS=[
 	["office","원장실"],["student","학생 관리"],["schedule","주간 수업"],["guild","길드 의뢰"],["building","시설 관리"],
-	["stats","성장 분석"],["research","고유기 연구"],["alumni","세계와 졸업생"],["log","활동 기록"],["counsel","학생 상담"],["settings","환경 설정"]]
+	["stats","성장 분석"],["research","고유기 연구"],["alumni","세계와 졸업생"],["log","활동 기록"],["counsel","학생 상담"],["weekly","주간 보고"],["settings","환경 설정"]]
 const GRAPH=[MINT,BLUE,Color("c49cff")]
 const RADAR=["근력","민첩","지구력","정밀","방어","집중"]
 const SHORTCUTS=["weapon","body","drill","control","spirit","rest"]
@@ -34,6 +34,13 @@ func navigate(key):
 			if g.week%13==0: info("이번 주는 분기 실습입니다. 세 학생의 출전 준비를 확인하세요.")
 			else: go("guild")
 		_: go(key)
+
+func new_skills():
+	var count=0
+	for p in g.group:
+		if p.get("studies",[]) and p.studies.back().week==g.week-1:
+			count+=p.studies.back().learned.size()
+	return count
 
 func waiting_list():
 	return g.group.filter(func(p): return S.Advising.pending(p)).size()
@@ -63,15 +70,17 @@ func office():
 	label(32,118,"학원 운영",15,FAINT)
 	label(32,442,"분석 · 기록",15,FAINT)
 	for i in LINKS.size():
-		var y=818 if i==10 else (154+i*52 if i<5 else 480+(i-5)*52)
+		var y=818 if i==11 else (154+i*52 if i<5 else 480+(i-5)*52)
 		var key=LINKS[i][0]
 		var hot=hotspot(14,y,194,52,func(): navigate(key))
 		var active=i==0
 		var tint=MINT if active else (WHITE if hot else Color("c0d0e1"))
 		if hot or active: box(14,y,194,52,Color("183b3a") if active else TILE,Color.TRANSPARENT)
-		glyph("student" if key=="counsel" else key,41,y+26,19,tint)
+		glyph("mail" if key=="weekly" else ("student" if key=="counsel" else key),41,y+26,19,tint)
 		label(67,y+13,LINKS[i][1],17,tint,-1,0,active)
 		if key=="counsel" and waiting_list(): center(157,y+12,45,waiting_list(),18,GOLD,true)
+		if key=="guild" and g.get("rematch",{}) and g.week%13: draw_circle(Vector2(190,y+26),5,GOLD)
+		if key=="weekly" and new_skills(): center(157,y+12,45,new_skills(),18,GOLD,true)
 		if key=="research" and g.group[who].research.get("stage")=="spark":
 			draw_circle(Vector2(190,y+26),4,GOLD)
 	line_at(15,804,192)
@@ -95,12 +104,12 @@ func office():
 	contract_card()
 	student_card(g.group[who])
 	course_panel(g.group[who])
-	var hot=hotspot(254,830,1154,56,func(): navigate("log"))
+	var hot=hotspot(254,830,1154,56,func(): navigate("weekly" if g.week>1 else "log"))
 	box(254,830,1154,56,TILE if hot else PANEL)
 	glyph("mail",285,858,20)
 	label(305,846,"최근 소식",16,MINT,-1,0,true)
 	label(392,846,g.log.front(),16,FAINT,859)
-	label(1285,846,"전체 기록",16,MINT)
+	label(1256,846,"주간 보고" if g.week>1 else "전체 기록",16,MINT)
 	glyph("arrow",1380,858,17,MINT)
 
 func advance_action(x,y,w,h):
@@ -162,7 +171,7 @@ func plot(p,x,y,w,h,tint,limit=53,bounds=[]):
 func contract_card():
 	var exam=g.week%13==0
 	var t=g.offers[0]
-	var area=S.AREAS.keys()[int(g.week/13.0)-1] if exam else t.area
+	var area=S.AREAS.keys()[int(g.week/13.0)-1] if exam else g.get("rematch",t).area
 	var hot=hotspot(1093,168,315,238,func():
 		if exam: go("student")
 		else: navigate("guild"))
@@ -170,8 +179,10 @@ func contract_card():
 	draw_texture_rect_region(floor_image(area),Rect2(1095,170,311,233),Rect2(800,0,700,524),Color(1.15,1.15,1.15))
 	for j in 48:
 		draw_rect(Rect2(1095,170+5*j,311,5),Color(.035,.073,.12,clampf((j-5)*.031,0,.94)))
-	label(1115,268,"분기 실습   /   전원 출전" if exam else "길드 의뢰    /    위험 등급 %d"%t.rank,15,WHITE)
-	label(1115,302,"실습 준비" if exam else t.name,22,WHITE,268,0,true)
+	var extra=g.get("rematch",{})
+	var caption="재도전 가능   ·   %d주까지"%extra.expires if extra else "길드 의뢰    /    위험 등급 %d"%t.rank
+	label(1115,268,"분기 실습   /   전원 출전" if exam else caption,15,GOLD if extra and not exam else WHITE)
+	label(1115,302,"실습 준비" if exam else (extra.name if extra else t.name),22,WHITE,268,0,true)
 	label(1115,352,S.AREAS[area],17,WHITE,-1,0,true)
 	box(1273,343,115,41,Color("ffffff22"),Color("ffffff6b"))
 	label(1284,352,"학생 관리" if exam else "의뢰 보기",15,WHITE)
@@ -337,7 +348,7 @@ func mobile_office():
 		label(610,526,"학생 세 명만으로 모든 무리를 토벌하세요.",24)
 		label(610,614,"보충 훈련  %d회"%g.attempt,23,MINT)
 	btn(24,781,315,94,"고유기 진화" if pupil.get("growth",{}).get("pending",[]) else "고유기 연구",func(): go("research"),0,25)
-	btn(355,781,315,94,"성장 분석",func(): go("analysis"),0,25)
+	btn(355,781,315,94,"주간 보고"+("   ·   %d"%new_skills() if new_skills() else ""),func(): go("weekly"),2 if new_skills() else 0,25)
 	btn(686,781,315,94,"학생 상담"+("   ·   %d"%waiting_list() if waiting_list() else ""),func(): navigate("counsel"),2 if waiting_list() else 0,25)
 	btn(1017,781,399,94,"출전 전술" if exam else "길드 의뢰",func(): navigate("student" if exam else "guild"),2,26)
 	if drawer:
@@ -354,7 +365,7 @@ func mobile_office():
 			var key=LINKS[i][0]
 			hotspot(x,y,430,102,func(): navigate(key))
 			box(x,y,430,102,TILE if i==0 else PANEL,EDGE)
-			glyph("student" if key=="counsel" else key,x+55,y+51,31,MINT)
+			glyph("mail" if key=="weekly" else ("student" if key=="counsel" else key),x+55,y+51,31,MINT)
 			label(x+105,y+31,LINKS[i][1],27,WHITE)
 
 func analysis():

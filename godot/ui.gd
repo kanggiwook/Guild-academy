@@ -228,7 +228,7 @@ func title():
 		else: info("불러올 수 있는 저장 기록이 없습니다"),0 if has_save else -1,21)
 	btn(88,653,353,60,"환경 설정",func(): settings_return="title"; go("settings"),0,21)
 	if touch_ui: label(88,753,"두 손가락으로 화면 확대   ·   한 손가락으로 이동",21,MINT)
-	label(88,818,"GODOT EDITION     /     v0.15.0",15,FAINT)
+	label(88,818,"GODOT EDITION     /     v0.16.0",15,FAINT)
 	if mode in ["settings","confirm"]:
 		buttons.clear()
 		draw_rect(Rect2(0,0,1440,900),Color(0.02,0.04,0.09,0.79))
@@ -260,7 +260,7 @@ func back_screen():
 func header(title_text,caption):
 	draw_rect(Rect2(0,0,1440,900),BG)
 	draw_rect(Rect2(0,0,1440,113),Color("17202b"))
-	var returnable=mode in ["counsel","pattern","journal","planning","debrief","student","guild","archive","skills","buildings","analysis","research","records","evolution","blueprint"]
+	var returnable=mode in ["rematch","weekly","counsel","pattern","journal","planning","debrief","student","guild","archive","skills","buildings","analysis","research","records","evolution","blueprint"]
 	if returnable:
 		if hotspot(20,18,75,78,back_screen): box(24,21,66,68,TILE,EDGE)
 		glyph("back",56,57,31,MINT)
@@ -296,49 +296,3 @@ func attributes(p,x,y,w):
 		label(xx,yy,k,16,FAINT)
 		label(xx+w-50,yy,p.stats[k],16,MINT if p.stats[k]>=13 else WHITE,33,2,true)
 		bar(xx,yy+28,w-17,3,p.stats[k]/20.0,BLUE if i<12 else GOLD)
-
-func recruitment():
-	header("신입생 선발","지원자 72명")
-	label(36,135,"길드 설립 지원금으로 학생 세 명을 선발하세요. 첫해에는 왕립 길드가 졸업생 두 명의 우선 계약권을 갖습니다.",18,FAINT)
-	for j in 8:
-		var i=page*8+j
-		var p=g.roster[i]
-		var x=36+j%4*218
-		var y=192+int(j/4.0)*275
-		var active=i in g.selected
-		var hot=hotspot(x,y,204,260,func(): pick=i)
-		box(x,y,204,260,TILE if active or hot else PANEL,GOLD if i==pick else (MINT if active else EDGE))
-		label(x+15,y+12,p.name,21,WHITE,-1,0,true)
-		label(x+114,y+14,"%d G"%p.cost,16,GOLD,74,2)
-		draw_circle(Vector2(x+102,y+104),56,INK)
-		hero(p,x+98,y+147,2.3)
-		center(x,y+160,204,"%s   ·   숙련 %d"%[S.WEAPONS[p.weapon],p.levels[p.weapon]],17,FAINT)
-		btn(x+13,y+195,178,58,"선발 취소" if active else "선발",func():
-			pick=i
-			if i in g.selected: g.selected.erase(i)
-			else: g.selected.append(i)
-			commit(),2 if active else (0 if g.selected.size()<3 and s.budget()>=p.cost else -1),17)
-	pages(36,753,858,9)
-	box(917,192,487,601)
-	var p=g.roster[pick]
-	label(944,215,p.name,28,GOLD,-1,0,true)
-	label(944,264,p.origin,18,FAINT)
-	line_at(945,309,430)
-	label(945,327,"기초 능력   /   20",18,WHITE)
-	attributes(p,945,372,111)
-	label(945,555,"무기 숙련도",18,WHITE)
-	for i in 8:
-		var x=945+i%4*111
-		var y=598+int(i/4.0)*43
-		var key=S.WEAPONS.keys()[i]
-		label(x,y,S.WEAPONS[key],16,FAINT)
-		label(x+61,y,p.levels[key],17,MINT if key==p.weapon else WHITE,30,2)
-	label(945,694,"시작 특성   ·   "+Loadout.TRAITS[p.passive].name,17,MINT)
-	label(945,740,"적성은 훈련 2회부터, 재능은 8주 후 공개됩니다.",17,FAINT)
-	label(37,833,"선발 %d / 3     ·     남은 예산  %d G"%[g.selected.size(),s.budget()],21,GOLD)
-	label(440,834,"   /   ".join(g.selected.map(func(i): return g.roster[i].name)),20,MINT)
-	btn(1007,816,398,62,"입학식 진행",func():
-		if s.enroll():
-			who=0
-			home()
-			commit(),1 if g.selected.size()==3 else -1,21)

@@ -1,4 +1,4 @@
-extends "res://office.gd"
+extends "res://yearbook.gd"
 
 const Battle = preload("res://battle.gd")
 const Terrain = preload("res://terrain.gd")
@@ -25,6 +25,7 @@ var allies = []
 var vfx = preload("res://vfx.gd").new()
 var visuals = {}
 var last_follow = -1
+var exam_honors=false
 var is_exam = false
 var next_event = 0
 var first_down={}
@@ -36,7 +37,9 @@ var rehearsing=false
 
 func guild():
 	school_header("길드 의뢰")
-	label(36,140,"원정에 참가하는 학생들은 이번 주 수업 대신 실전 경험을 얻습니다. 아카데미에 남는 학생은 예정된 수업을 받습니다.",18,FAINT)
+	label(36,140,"참가 학생은 이번 주 수업 대신 실전 경험을 얻습니다. 남은 학생은 예정된 수업을 받습니다.",18,FAINT)
+	if g.get("rematch",{}):
+		btn(974,124,429,55,"철수 지점 재도전   ·   %d주까지"%g.rematch.expires,func(): go("rematch"),2,18)
 	for i in 3:
 		var t=g.offers[i]
 		var x=36+462*i
@@ -92,9 +95,37 @@ func guild():
 	btn(1025,813,379,62,"%d인 파티 출발    >"%(party_ids.size()+1),func():
 		if s.depart(offer,party_ids): home(); commit(),1 if party_ids else -1,21)
 
+func rematch_board():
+	var r=g.rematch
+	header("철수 지점 재도전","길드 의뢰   /   %02d주"%g.week)
+	box(36,145,1368,245)
+	draw_texture_rect_region(floor_image(r.area),Rect2(38,147,1364,241),Rect2(230,550,1800,318),Color(.34,.4,.5))
+	label(68,168,"%s   /   위험 %d   /   %d주까지"%[S.AREAS[r.area],r.rank,r.expires],19,GOLD)
+	label(66,216,"%s   ·   %d번 방"%[r.name,r.room+1],32,WHITE,-1,0,true)
+	label(68,288,"%d주 차 철수   ·   남은 적 %d명   /   전투 불능   %s"%[r.retreat,r.enemy_left,", ".join(r.fallen)],19,WHITE,1190)
+	label(68,334,"적은 처음 상태로 돌아갑니다. 정찰 보고서에서 무리 배치를 확인하세요.",18,BLUE)
+	label(39,416,"당시 출전한 대원",22,WHITE,-1,0,true)
+	label(688,418,"완수 보수   %d G   +   복귀 후 얻은 전리품"%r.pay,19,GOLD,708,2)
+	var team=g.group.filter(func(p): return p.id in r.ids)
+	team.append(r.mentor if r.mentor else s.veteran(r.v))
+	for i in team.size():
+		var p=team[i]
+		var x=36+i*346
+		var escort=i==team.size()-1
+		box(x,473,330,159)
+		hero(p,x+73,606,2.55)
+		label(x+145,496,p.name,21,BLUE if escort else WHITE,-1,0,true)
+		label(x+145,536,S.WEAPONS[p.weapon]+"   /   "+S.TACTICS[p.tactic],17,FAINT)
+		label(x+145,575,"동행자" if escort else ("부상 회복 중" if p.injury else "현재 피로 %d"%p.fatigue),17,RED if not escort and p.injury else MINT)
+	label(37,663,"훈련한 실력과 현재 장비로 한 번만 재도전합니다. 원정에 한 주가 들며 이전 전리품은 복구되지 않습니다.",19,WHITE)
+	label(37,711,"이번에 다시 철수하면 의뢰가 끝납니다. 다른 의뢰에서 철수하면 더 최근의 철수 지점만 남습니다.",17,FAINT)
+	btn(36,801,310,67,"길드 의뢰로",func(): go("guild"),0,20)
+	btn(986,801,418,67,"원정 재개" if s.can_revisit() else "부상 회복 후 재개",func():
+		if s.revisit(): home(); commit(),1 if s.can_revisit() else -1,21)
+
 func route():
 	var t=g.trip
-	school_header(t.name+"   /   "+S.AREAS[t.area])
+	school_header(("재도전   /   " if t.get("returning",false) else "")+t.name+"   /   "+S.AREAS[t.area])
 	var floor_tex=floor_image(t.area)
 	draw_texture_rect_region(floor_tex,Rect2(35,154,1369,332),Rect2(264,536,1790,434),Color(0.58,0.61,0.64))
 	draw_rect(Rect2(35,154,1369,332),Color(0.03,0.055,0.1,0.35))
@@ -144,7 +175,8 @@ func take_frame():
 	frames.append({"units":units,"packs":packs})
 
 func start_battle():
-	official_setup=s.encounter().duplicate(true)
+	official_setup=s.encounter(exam_honors).duplicate(true)
+	exam_honors=false
 	rehearsing=false
 	_simulate(official_setup)
 	official_result={"battle":battle,"frames":frames,"allies":allies,"first_down":first_down}
@@ -226,7 +258,7 @@ func review_fall():
 
 func leave_battle():
 	if rehearsing or not official_result: return
-	s.resolve_battle(official_result.battle.success,official_result.battle.units)
+	s.resolve_battle(official_result.battle.success,official_result.battle.units,official_result.battle.honors)
 	official_result={}
 	official_setup=[]
 	drill_setup=[]
@@ -354,7 +386,7 @@ func paint_units():
 		var v=bar[1]
 		var c=bar[2]
 		var pos=bar[3]
-		var named=u.side==0 or u.boss
+		var named=u.side==0 or u.boss or u.get("escort",false)
 		var offset=pos-Vector2(22,64 if named else 49)
 		var original=offset
 		var height=25 if named else 9
@@ -370,7 +402,7 @@ func paint_units():
 		actors.draw_rect(Rect2(offset-Vector2.ONE,Vector2(46,7)),BG)
 		actors.draw_rect(Rect2(offset,Vector2(44*v.hp/float(u.max_hp),5)),c)
 		if v.shield>0: actors.draw_rect(Rect2(offset,Vector2(mini(44,v.shield),2)),BLUE)
-		if u.side==0 or u.boss: world_text(offset+Vector2(22,-4),u.name,WHITE,12)
+		if named: world_text(offset+Vector2(22,-4),u.name,WHITE,12)
 		if v.status:
 			var tag=Rect2(pos-Vector2(20,-6),Vector2(40,15))
 			if not occupied.any(func(used): return used.intersects(tag)):
@@ -437,7 +469,7 @@ func hud():
 	draw_rect(Rect2(0,105,23,686),BG)
 	draw_rect(Rect2(1057,105,383,690),BG)
 	draw_rect(Rect2(0,791,1440,109),BG)
-	label(26,18,"모의전   /   기록 · 보상 없음" if rehearsing else ("분기 실습" if is_exam else g.trip.name+"   /   "+str(g.trip.room+1)+"번 방"),16,GOLD)
+	label(26,18,"모의전   /   기록 · 보상 없음" if rehearsing else (("심화 실습" if battle.honors else "분기 실습") if is_exam else g.trip.name+"   /   "+str(g.trip.room+1)+"번 방"),16,GOLD)
 	label(25,43,S.AREAS[mission],30,WHITE,-1,0,true)
 	var cleared=frame.packs.filter(func(p): return p.state=="cleared").size()
 	label(395,37,"무리 제압   %d / %d"%[cleared,frame.packs.size()],21,MINT)
@@ -532,7 +564,10 @@ func report():
 	var last=not is_exam and g.trip.room==g.trip.rooms.size()-1
 	var action="실습 완료" if is_exam else ("원정 완료" if last else "다음 방")
 	if not won: action="보충 훈련 후 복귀" if is_exam else "원정 철수"
-	if rehearsing: label(36,805,"모의전은 기록과 보상에 반영되지 않습니다.",17,GOLD)
+	if battle.honors and not rehearsing: label(36,805,"심화 수료   ·   명성 +2 추가" if won else "다음 도전은 정규 실습입니다.",18,GOLD)
+	elif rehearsing: label(36,805,"모의전은 기록과 보상에 반영되지 않습니다.",17,GOLD)
+	elif not is_exam and not won and not g.trip.get("returning",false) and g.week<51:
+		label(36,803,"%d주까지 길드에서 한 번 재도전 가능"%s.rematch_deadline(),17,GOLD)
 	elif last and won: label(36,805,"전리품 포함  +%d G"%(g.trip.loot+g.trip.pay),23,GOLD)
 	btn(758,798,246,66,"다시 보기",replay)
 	btn(1024,798,380,66,"실전 결과로 돌아가기" if rehearsing else action,restore_official if rehearsing else leave_battle,1,21)

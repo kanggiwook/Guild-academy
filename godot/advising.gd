@@ -83,6 +83,11 @@ static func combat(g:Dictionary,units:Array,success:bool) -> Array[String]:
 		var p=students[i]
 		var u=party[p.id]
 		var a=p.advice
+		# Count only an executed skill after acceptance, at most once.
+		# Failed exam retries may happen before the weekly settlement.
+		var goal=a.goal
+		if goal.get("state")=="active" and goal.key=="cast" and u.get("cast_counts",{}).get(goal.id,0)>0:
+			goal.used=true
 		var h=u.get("highlight",{})
 		var kind=h.get("kind","")
 		var f=u.get("feats",{})
@@ -130,7 +135,7 @@ static func combat(g:Dictionary,units:Array,success:bool) -> Array[String]:
 				pair[1].advice.memories.front().ally=pair[0].name
 	return log
 
-static func _observe(p,week,skills):
+static func _observe(p,week,skills,seat):
 	var a=p.advice
 	var course=p.plan[week-1]
 	if a.injured: course="rest"
@@ -150,7 +155,7 @@ static func _observe(p,week,skills):
 		elif lesson.get("learned",p.known.slice(a.known)):
 			var skill=skills[p.known.back()].name if p.known.back() in skills else "새 기술"
 			_remember(a,week,"learn",name+"  ·  "+skill+" 습득",
-				"이번에 ‘%s’ 기술을 익혔어요. 실전에서 쓰려니 아직 긴장돼요."%skill)
+				_learned_line(p,week,skill,seat))
 		elif course in ["control","spirit","faith"]:
 			_remember(a,week,"magic",name+"  ·  마력 %.1f  (+%.1f)"%[p.mana,gains.get("마력",0.0)],
 				"%s 수업이 끝나도 손끝이 따뜻해요. 마법을 더 배워 볼까요?"%name)
@@ -169,7 +174,79 @@ static func _observe(p,week,skills):
 	a.injured=p.injury>0
 	a.fatigue=p.fatigue
 
-static func _propose(g,p,end):
+# Offer practice that can be completed in class as an alternative to combat.
+# Map each weak attribute to a course that actually trains it.
+const FOUNDATION = {
+	"지구력":"body","협동":"drill","제어":"control","감응":"spirit","의지":"faith",
+	"민첩":"body","판단":"drill","집중":"control","정밀":"spirit","회복력":"faith"
+}
+const LEARNING_VOICE = {
+	"동료애":["‘%s’ 연습을 같이 해 볼 친구가 있을까요? 동작을 먼저 보여 주고 싶어요.",
+		"‘%s’ 연습을 마쳤어요. 이제 동료들이 보내는 신호에 맞춰 보고 싶어요.",
+		"새로 배운 ‘%s’ 동작을 짝과 맞춰 보고 싶어요. 혼자 할 때와 어떻게 다를까요?"],
+	"용기":["‘%s’ 동작이 이제 손에 익었어요. 움직이는 적 앞에서도 잘할 수 있을까요?",
+		"‘%s’의 요령을 잡았어요. 다음 실습에서는 제가 먼저 나서 봐도 될까요?",
+		"‘%s’ 연습을 하니 자신감이 생겼어요. 배운 대로 한 번 해 볼래요."],
+	"공격성":["‘%s’ 말이에요. 한 박자만 빨리 쓰면 승부를 뒤집을 수 있겠어요.",
+		"오늘 익힌 ‘%s’ 다음에 어떤 동작을 이을지 벌써 생각해 뒀어요.",
+		"‘%s’ 연습이 끝났는데 조금 더 남아도 될까요? 빈틈 없이 해내고 싶어요."],
+	"희생정신":["‘%s’ 연습을 끝냈어요. 누가 위험에 빠지면 바로 쓸 수 있도록 더 다듬고 싶어요.",
+		"‘%s’ 동작은 외웠는데 시야가 좁아져요. 옆 사람까지 살필 수 있을까요?",
+		"‘%s’ 연습을 마치고도 다들 괜찮은지 신경 쓰였어요. 제가 짐을 더 나눠 질 수 있을까요?"]
+}
+
+static func _learned_line(p,week,skill,seat):
+	var voice=p.advice.voice
+	var variant=(seat+floori((week-1)/13.0))%3
+	return LEARNING_VOICE[voice][variant]%skill
+
+static func _practice(p):
+	var weakest=FOUNDATION.keys()[0]
+	for attribute in FOUNDATION:
+		if p.stats[attribute]<p.stats[weakest]: weakest=attribute
+	var course=FOUNDATION[weakest]
+	return {"key":"class","id":course,"title":weakest+" 기초 다지기",
+		"hint":SUBJECT[course]+" 수업 2주 참여","need":2,
+		"line":"성적표에서 %s 수치가 %d였어요. %s 시간에 기초부터 다시 다져 볼래요."%[weakest,p.stats[weakest],SUBJECT[course]]}
+
+# Most recent compatible technique first. Avoid a target that requires a
+# special enemy, a wounded ally or a rare trigger. All classes can prioritise
+# a learned spell, even when the student's current weapon has changed.
+static func _technique(p,skills,casting):
+	var fallback={}
+	for i in range(p.known.size()-1,-1,-1):
+		var id=p.known[i]
+		if id not in skills: continue
+		var skill=skills[id]
+		if skill.get("basic",false) or skill.group not in ["magic",p.weapon]: continue
+		var label=skill.name
+		var count=p.chronicle.casts.get(id,0)
+		if casting:
+			if skill.modules.condition!="ready" or skill.modules.target=="ally": continue
+			if count>0: continue
+			var line={
+				"동료애":"동료들과 호흡을 맞출 때 ‘%s’도 써 보고 싶어요. 이번에 제 기술 배치를 바꿔 볼까요?",
+				"용기":"‘%s’ 실전 기록이 아직 비었어요. 다음 원정에서 첫 기록을 남겨도 될까요?",
+				"공격성":"‘%s’로 먼저 승부를 걸고 싶어요. 제 첫 수로 두면 어떨까요?",
+				"희생정신":"‘%s’도 배웠으니 위기에 대비해 실전에서 한번 시험해 두고 싶어요."
+			}[p.advice.voice]%label
+			return {"key":"cast","id":id,"skill":label,"title":label+" 첫 실전",
+				"hint":"1순위 장착 권장  ·  원정이나 실습에서 1회 사용","need":1,"line":line}
+		var mastery=p.chronicle.mastery.get(id,0)
+		var course=skill.get("school",skill.group)
+		if mastery>98 or (course not in WEAPON and course not in SUBJECT): continue
+		var lesson=SUBJECT.get(course,WEAPON.get(course,"")+" 훈련")
+		var practice={"key":"mastery","id":id,"skill":label,"title":label+" 연마",
+			"hint":lesson+" 또는 실전 사용으로 기술 숙련 +2","need":2}
+		if count:
+			practice.line="실전에서 ‘%s’ 사용 기록이 %d회 쌓였어요. 익숙한 동작에 더 공을 들여 볼래요."%[label,count]
+			return practice
+		if not fallback:
+			practice.line="‘%s’ 숙련도가 지금 %d예요. %s 시간에 동작을 더 다듬고 싶어요."%[label,mastery,lesson]
+			fallback=practice
+	return fallback
+
+static func _propose(g,p,end,skills):
 	var a=p.advice
 	var m=a.memories.front()
 	for item in a.memories:
@@ -179,7 +256,7 @@ static func _propose(g,p,end):
 			if item.kind=="help": break
 	var other=g.group.filter(func(q):return q.id!=p.id)
 	other.sort_custom(func(x,y):return a.bonds.get(x.id,{}).get("score",0)>a.bonds.get(y.id,{}).get("score",0))
-	var q=other[0]
+	var q=other.front()
 	if m.kind=="help":
 		for peer in other:
 			if m.get("ally")==peer.name: q=peer
@@ -190,28 +267,72 @@ static func _propose(g,p,end):
 	var magic={"key":"magic","title":"마력 키우기","hint":"마력 2.0 증가  ·  마력 제어, 정령 교감, 신앙 수련","need":2}
 	var explore={"key":"explore","title":"다른 무기 익히기","hint":WEAPON[p.weapon]+" 이외 무기로 훈련 또는 출전 2주","id":p.weapon,"need":2}
 	var rest={"key":"rest","title":"회복에 집중","hint":"휴식 수업 또는 부상으로 휴식 2주","need":2}
-	var first=train
-	var second=partner
-	var quote=m.quote
-	if p.fatigue>=70 or p.injury or m.kind=="rest":
-		first=rest
-		if p.fatigue>=70 or p.injury:
-			quote="몸이 무거워서 훈련을 따라가기 벅차요. 조금 쉬어도 될까요?"
-	elif m.kind in ["help","battle"] or (a.voice=="동료애" and m.kind=="weapon"):
-		first=partner
-		second=train
-	elif m.get("course") in ["control","spirit","faith"] or p.talent=="마력":
-		first=magic
-	elif m.kind=="study" or a.term==2:
-		first=explore
-	if a.goal and first.key==a.goal.key and first.key!="pair":
-		second=magic if first.key!="magic" else explore
-	a.request={"week":g.week,"expires":end-2,"due":end,"quote":quote,"reason":m.text,"observed":m.week,
-		"options":[first,second,{"key":"listen","title":"이야기만 듣기","hint":"목표를 정하지 않고 격려합니다. 신뢰 +3 · 사기 +2","need":0}]}
+	var practice=_practice(p)
+	var choices=[]
+	var exhausted=p.fatigue>=70 or p.injury
+	if exhausted: choices.append(rest)
+	if end>13:
+		var cast=_technique(p,skills,true)
+		var mastery=_technique(p,skills,false)
+		var advanced=[cast,practice,mastery]
+		if mastery and p.chronicle.casts.get(mastery.id,0)>0:
+			advanced=[mastery,practice,cast]
+		elif not a.reviews or a.reviews.front().state!="met":
+			if a.voice=="동료애" or a.voice=="희생정신": advanced=[practice,mastery,cast]
+		# Even when the newest skill has changed, rotate the kind of task
+		# rather than asking for another first cast every single term.
+		for option in advanced:
+			if option and option.key!=a.get("last_main"): choices.append(option)
+		for option in advanced:
+			if option and option.key==a.get("last_main"): choices.append(option)
+	if m.kind=="rest": choices.append(rest)
+	if m.kind in ["help","battle"] or (a.voice=="동료애" and m.kind=="weapon"): choices.append(partner)
+	if m.get("course") in ["control","spirit","faith"] or p.talent=="마력": choices.append(magic)
+	if m.kind=="study": choices.append(explore)
+	choices.append_array([train,partner,practice,explore,rest,magic])
+	var excluded=a.get("last_options",[]).duplicate()
+	# Pre-upgrade students did not store rejected options, but the last
+	# accepted goal is still available in their active record and reviews.
+	if a.goal: excluded.append(a.goal.title)
+	if a.reviews: excluded.append(a.reviews.front().title)
+	var options=[]
+	var expires=end-2
+	for option in choices:
+		if option.title in excluded: continue
+		if options and option.key in ["cast","mastery"] and options[0].get("id")==option.id: continue
+		if options and options.front().key in ["pair","cast"] and option.key in ["pair","cast"]: continue
+		# Do not rely on a compulsory exam granting a full week of magic
+		# growth. Leave at least one extra teaching week for fatigue.
+		var lead=5 if option.key=="magic" else 3 if option.key=="weapon" else 2
+		if g.week>end-lead: continue
+		options.append(option)
+		expires=mini(expires,end-lead)
+		excluded.append(option.title)
+		if options.size()==2: break
+	# At a late legacy-save transition only short options may fit.
+	if options.size()<2:
+		for course in ["body","drill","control"]:
+			var title=SUBJECT[course]+" 복습"
+			if title in excluded: continue
+			options.append({"key":"class","title":title,"need":1,"id":course,"hint":SUBJECT[course]+" 수업 1주 참여"})
+			if options.size()==2: break
+	var main=options.front()
+	var quote=main.get("line",m.quote)
+	if exhausted and main.key=="rest":
+		quote="요즘 피로가 %d까지 쌓여서 몸이 무거워요. 숨을 고를 시간을 조금만 주실래요?"%p.fatigue
+	elif a.reviews and a.reviews.front().state=="met" and main.has("line"):
+		quote="‘%s’ 목표를 이뤘어요. "%a.reviews.front().title+quote
+	a.last_main=main.key
+	a.last_options=options.map(func(option):return option.title)
+	options.append({"key":"listen","title":"이야기만 듣기","hint":"목표를 정하지 않고 격려합니다. 신뢰 +3 · 사기 +2","need":0})
+	a.request={"week":g.week,"expires":expires,"due":end,"quote":quote,"reason":m.text,"observed":m.week,"options":options}
 	a.goal={}
 
 static func _measure(p,goal):
 	match goal.key:
+		"cast": return int(goal.get("used",false))
+		"mastery": return p.chronicle.mastery.get(goal.id,0)
+		"class": return p.get("studies",[]).filter(func(row):return not row.field and row.course==goal.id).size()
 		"weapon": return p.seen[goal.id]
 		"magic": return p.mana
 		"rest": return p.advice.rests
@@ -223,7 +344,11 @@ static func _review(p,week,state):
 	var a=p.advice
 	var goal=a.goal
 	goal.state=state
-	var reply=REPLIES[goal.key]
+	var reply=REPLIES.get(goal.key,"")
+	match goal.key:
+		"cast": reply="제가 실전에서 ‘%s’ 쓰는 모습 보셨어요? 이제 언제 꺼내야 할지 알겠어요."%goal.skill
+		"mastery": reply="‘%s’ 동작을 차근차근 되짚어 보니 어디서 힘을 빼야 할지 알겠어요."%goal.skill
+		"class": reply="%s 수업에서 놓친 부분을 다시 짚어 봤어요. 기초를 다져 두길 잘했어요."%SUBJECT[goal.id]
 	if state=="miss":
 		reply="계획을 다 채우진 못했어요. 다음에는 조금씩 나눠서 해 볼게요."
 	var trust={"met":8,"miss":0,"listen":3}[state]
@@ -261,7 +386,7 @@ static func weekly(g:Dictionary,skills:Dictionary) -> Array[String]:
 		var a=p.advice
 		if a.last_week>=week: continue
 		a.last_week=week
-		_observe(p,week,skills)
+		_observe(p,week,skills,i)
 		if a.request and g.week>a.request.expires: a.request={}
 		if a.goal and a.goal.state=="active":
 			var goal=a.goal
@@ -272,7 +397,7 @@ static func weekly(g:Dictionary,skills:Dictionary) -> Array[String]:
 		var term=ceili(g.week/13.0)
 		var end=term*13
 		if term<=4 and term>a.term and g.week>=end-11+(i+term-1)%3 and g.week<=end-2:
-			_propose(g,p,end)
+			_propose(g,p,end,skills)
 			a.term=term
 			log.append("%s  ·  상담 신청  /  %d주까지 답변 가능"%[p.name,a.request.expires])
 	return log

@@ -2,7 +2,15 @@
 
 길드의 교관 출신인 원장이 모험가를 키우는 아카데미 운영 게임. 학생은 베테랑과 던전에 들어가고, 졸업한 뒤에도 세계의 변화에 따라 모험을 이어 간다. 원장은 옛 제자의 발자취를 기록에서 다시 만난다.
 
-## v0.15.0 · Godot 4.7.2
+## v0.16.0 · Godot 4.7.2
+
+[신입생 선발부터 52주 졸업까지 · 플레이 기록과 개선점](docs/playtest-v016.md) · [52주 수업 및 기술 원장](docs/year-one-v016.csv)
+
+- 지원자 세 명까지 공개 능력치를 비교하고 무기와 남은 예산으로 후보를 좁힌다.
+- 원장실 **주간 보고**에서 실제 훈련 결과와 습득 기술을 확인하고 바로 장착한다. 학생 상담은 직전 제안을 피하고 새 기술의 실전 사용과 취약한 능력 보강을 제안한다.
+- **길드 의뢰**에서 최근 철수 지점에 한 번 더 도전한다. 같은 인원으로 현재 능력과 장비를 사용하며 이전 전리품은 사라진다. 다음 세 수업 주까지 기회가 유지되고 학년을 넘기지 않는다.
+- 26·39·52주에 **심화**를 선택하면 증원과 호위 주술사가 등장한다. 첫 시도에 성공하면 명성 +2와 수료 기록을 받는다. 실패하면 정규 실습으로 재도전한다.
+- **졸업식**에서 네 학기와 희망 진로를 돌아보고 계약을 확정한다. **세계와 졸업생 → 졸업 기록**에서 졸업 당시의 기록을 다시 읽는다.
 
 [변경 기록과 화면 7장](docs/changes-v015.md) · [출전 배치](docs/art/v015/Orders.png) · [학생 상담](docs/art/v015/Counsel.png)
 
@@ -92,7 +100,7 @@
 
 **기술과 특성**에서 기술 이름이나 아이콘을 누르면 [공통 모듈](godot/modules.gd)의 조건·대상·이동·공격·범위·속성·부가 효과·연계·자원·동작을 볼 수 있다. [전투 연출](godot/vfx.gd)은 기존 무기 동작에 시전 전조, 잔상, 투사체, 속성별 적중 효과와 궁극기 문양을 겹친다. 전투 시각을 기준으로 그려 재생 속도를 바꿔도 적중 시점이 유지된다.
 
-같은 저장 공간에서 현행 v0.15 형식의 저장이 없으면 Godot v0.14와 v0.13의 공용 저장을 먼저 찾고 v0.12부터 v0.9까지 역순으로 찾는다. 완성된 궁극기와 진행 중인 연구는 유지하고 기존 궁극기 발동 기록은 한 번만 성장에 반영한다. 연구를 확정하지 않은 예전 영감은 새 조건에 따라 다시 얻어야 한다. 이전 저장의 출전 주 수는 남아 있는 전투 기록에서 복원한다. 속성 관찰은 업데이트 이후부터 시작한다. 새 버전은 별도 파일에 저장한다. 브라우저는 접속 주소와 프로필에 따라 저장 공간이 달라진다.
+같은 저장 공간에서 현행 v0.16 형식의 저장이 없으면 v0.15 저장과 Godot v0.14와 v0.13의 공용 저장을 먼저 찾고 v0.12부터 v0.9까지 역순으로 찾는다. 완성된 궁극기와 진행 중인 연구는 유지하고 기존 궁극기 발동 기록은 한 번만 성장에 반영한다. 연구를 확정하지 않은 예전 영감은 새 조건에 따라 다시 얻어야 한다. 이전 저장의 출전 주 수는 남아 있는 전투 기록에서 복원한다. 속성 관찰은 업데이트 이후부터 시작한다. 새 버전은 별도 파일에 저장한다. 브라우저는 접속 주소와 프로필에 따라 저장 공간이 달라진다.
 
 [원장실 UI 선정 과정](docs/art/README.md)
 
@@ -109,6 +117,11 @@ godot --headless --path godot --script tests/research_test.gd
 godot --headless --path godot --script tests/composite_battle_test.gd
 godot --headless --path godot --script tests/progression_test.gd
 godot --headless --path godot --script tests/dashboard_test.gd
+godot --headless --path godot --script tests/intake_desk_test.gd
+godot --headless --path godot --script tests/weekly_test.gd
+godot --headless --path godot --script tests/rematch_test.gd
+godot --headless --path godot --script tests/honors_test.gd
+godot --headless --path godot --script tests/yearbook_test.gd
 godot --headless --path godot --script tests/advising_test.gd
 godot --headless --path godot --script tests/term_test.gd
 godot --headless --path godot --script tests/orders_test.gd
