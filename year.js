@@ -165,15 +165,42 @@ const Year = (() => {
     if(local)y.pending=q*3+roll(key,q+126)%3;
     else if(incident)y.pending=incident;
   }
-  function advance(school,n){
+  function returnTrip(school,gold){
+    const {year:y,career:c}=school,t=y.trip;
+    if(!t||!t.battles||y.pending!==null||exam(y)||y.signing)return false;
+    const p=y.people[t.id],win=t.status==='cleared',failed=t.status==='failed';
+    const result=win?'완수':failed?'패배':'철수';
+    const bonus=win?t.job.bonus:{};
+    if(bonus.attr)p.attrs[bonus.attr]=round(Math.min(20,p.attrs[bonus.attr]+.5));
+    if(bonus.mana)p.mana=round(Math.min(8,p.mana+bonus.mana));
+    const before=p.fatigue;
+    p.fatigue=round(clamp(before-(bonus.rest||0)+14+t.battles*5+t.job.rank*2-p.attrs.지구력*.4));
+    p.mood=clamp(p.mood+(win?6:failed?-5:0));
+    if(failed&&p.fatigue>=75)p.injury=1;
+    const attr=win?'판단':'의지';
+    p.attrs[attr]=round(Math.min(20,p.attrs[attr]+.2*t.battles));
+    const note=t.job.place+' '+result+' · '+t.wins+'/'+t.battles+'승 · '+t.damage+' 피해 · +'+gold+' G'+(win?' · '+bonus.label:'');
+    p.history.push({week:y.week+1,what:'길드 의뢰',note,stats:{...p.stats},learned:t.learned,
+      fatigue:p.fatigue,mood:p.mood,gains:t.gains,route:t.path.map(i=>t.nodes[i].name),veteran:t.veteran});
+    c.gold+=gold;
+    if(win)c.renown+=t.job.rank+(bonus.renown||0);
+    y.choices.unshift({week:y.week+1,title:t.job.title,name:person(school,t.id).name,result:note});
+    realm.expedition(c,t.job.mission,person(school,t.id).name+' · '+note,win,failed,y.week+1);
+    delete y.trip;
+    runWeeks(school,1,t.id);
+    return {note,attr,gold,learned:t.learned,fatigue:round(p.fatigue-before),injury:p.injury};
+  }
+  function advance(school,n){return runWeeks(school,n,null)}
+  function runWeeks(school,n,returning){
     const {year:y,career:c}=school;
+    if(y.trip)return 0;
     let done=0;
     if(n>0&&y.pending===null&&y.week<52&&!exam(y))y.discoveries=[];
     while(done<n&&!exam(y)&&y.week<52&&y.pending===null){
       const i=index(y);
       for(const id of school.ids){
         const p=y.people[id];
-        const learned=lesson(person(school,id),p,p.schedule[i],y.week+1,c);
+        const learned=id===returning?p.history.at(-1).learned:lesson(person(school,id),p,p.schedule[i],y.week+1,c);
         if(learned.length){
           autoEquip(p,school.training[id]);
           y.discoveries.push({id,week:y.week+1,learned});
@@ -199,16 +226,18 @@ const Year = (() => {
     y.pending=null;
     return true;
   }
-  function options(school,id){
+  function options(school,id,region){
     const {year:y,career:c}=school,p=y.people[id],a=p.attrs,t=school.training[id];
-    const hero=staff(c,'hero').find(x=>x.uid===t.escort);
+    const hero=!region&&staff(c,'hero').find(x=>x.uid===t.escort);
     const affinity=p.path==='spirit'?a.감응:p.path==='faith'?a.신앙:a.제어;
-    const mission=missions[Math.min(3,quarter(y))];
+    const mission=region||missions[Math.min(3,quarter(y))];
     const local=realm.modifiers(c,mission);
     const sign=n=>(n>0?'+':'')+n;
     const result=p.exams[quarter(y)];
     const assist=exam(y)&&result&&!result.win&&t.assist?Math.min(4,result.tries):0;
-    return {mission,stance:t.stance,assist,tries:result?.tries||0,known:p.learning.known.slice(),
+    const arenaSeed=(c.world.seed ^ Math.imul(c.world.tick+1,0x55acb695) ^
+      Math.imul(id+1,0x729b47f7) ^ Math.imul((t.attempts??result?.tries??0)+1,0x9e3779b1))>>>0;
+    return {mission,arenaSeed,attrs:{...a},stance:t.stance,assist,tries:result?.tries||0,known:p.learning.known.slice(),
       regionNote:'지역 보정 · 체력 '+sign(local.hp)+' / 공격 '+sign(local.power)+' / 보상 '+sign(local.reward)+' G',
       hp:clamp(Math.round((a.지구력+a.방어+a.균형-27)*1.6-p.fatigue*.22-p.injury*12+(p.path==='faith'?a.신앙*.7:0))+local.hp,-25,35),
       power:clamp(Math.round(((['bow','dagger','staff'].includes(t.choice)?a.정밀:a.근력)+a.균형-13)/4+(p.mood-70)/25+(p.path==='spirit'?1:0))+local.power,0,8),
@@ -326,6 +355,6 @@ const Year = (() => {
     a.role=role;a.log.unshift(c.date+'분기 · '+paths[role]+' 부임');return true;
   }
   return {groups,classes,missions,seasons,paths,target,profile,begin,restore,pendingEvent,found,quarter,index,exam,assessment,
-    setPlan,advance,decide,options,record,eligible,finishQuarter,offers,sign,staff,hire,passed,merit};
+    autoEquip,returnTrip,setPlan,advance,decide,options,record,eligible,finishQuarter,offers,sign,staff,hire,passed,merit};
 })();
 if(typeof module!=='undefined')module.exports=Year;

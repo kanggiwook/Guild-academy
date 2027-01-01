@@ -121,14 +121,14 @@ const Learning = (() => {
     const level = r.level;
     let requirement, hint;
     if (r.basic) {
-      requirement = course + ' 또는 해당 무기 실습 1회';
+      requirement = course + ' 또는 해당 무기 실전 1회';
       hint = '첫 수업에서 익히는 기본기';
     } else {
-      if (introductions.has(id)) requirement = course + ' 1회 또는 실습 경험 누적';
-      else if (id === 'maul') requirement = '실습 2회 또는 마력 제어 훈련';
+      if (introductions.has(id)) requirement = course + ' 1회 또는 실전 경험 누적';
+      else if (id === 'maul') requirement = '실전 경험 누적 또는 마력 제어 훈련';
       else requirement = (r.school ? '마력 ' : '숙련 ') + current + '/' + level +
         ' · ' + r.attr + ' ' + attr + '/' + r.bonusAt + ' 달성 시 가속';
-      hint = r.school ? course + ' · 집중 시 다른 마법 수업도 진척' : course + ' · 해당 무기 실습';
+      hint = r.school ? course + ' · 집중 시 다른 마법 수업도 진척' : course + ' · 해당 무기 실전';
     }
     return {known, focused:state?.target === id, progress, need:r.need,
       percent:Math.floor(100*progress/r.need), requirement, hint, week:state?.learned[id] ?? null,
@@ -177,9 +177,14 @@ const Learning = (() => {
     }
     return state.known.slice(before);
   }
-  function field(p, s, weapon, week, performance = {}) {
+  function field(p, s, weapon, week, performance = {}, room = 0) {
     const state = init(p,s), before = state.known.length;
-    if (!Object.hasOwn(weapons,weapon) || (state.lastField !== null && week <= state.lastField)) return [];
+    // An expedition can teach consecutive encounters in the same calendar week.
+    const previous=state.lastField;
+    if (!Object.hasOwn(weapons,weapon) || (previous !== null && week < previous)) return [];
+    if (week === previous && (!state.lastRoom || room !== state.lastRoom + 1)) return [];
+    if (week !== previous && room > 1) return [];
+    state.lastRoom = room;
     state.lastField = week;
     state.week = Math.max(state.week, week);
     const {damage, success, casts} = typeof performance === 'number' ? {damage:performance} : performance;
@@ -191,11 +196,12 @@ const Learning = (() => {
       if (r.basic || Object.hasOwn(state.learned,r.id)) continue;
       const focused = state.target === r.id;
       const practiced = used.has(r.element);
+      const gain = points => practice(p,r,week,room ? Math.ceil(points*.55) : points);
       if (r.group === weapon) {
-        practice(p,r,week,pace(p,r) + result + (practiced ? 3 : 0) + (focused ? 16 : 0));
+        gain(pace(p,r) + result + (practiced ? 3 : 0) + (focused ? 16 : 0));
       } else if (r.school && (practiced || r.field || focused)) {
         const base = r.id === 'maul' ? 10 : r.field ? 6 : 0;
-        practice(p,r,week,base + (practiced ? 4 + result : 0) + (focused ? 10 : 0));
+        gain(base + (practiced ? 4 + result : 0) + (focused ? 10 : 0));
       }
     }
     return state.known.slice(before);

@@ -39,6 +39,11 @@ function office(){
   schoolName(school.name);
   if($('#office').hidden)show('office');
   saveSchool();
+  if(school.year.trip?.engaged){
+    enter(school.year.trip.id);
+    return startBattle(false);
+  }
+  if(school.year.trip)return trail();
   const y=school.year,c=school.career,q=Year.quarter(y),i=Year.index(y),due=Year.exam(y);
   const season=seasonName(y);
   const [place,warning]=dungeons[Year.missions[Math.min(q,3)]];
@@ -56,7 +61,7 @@ function office(){
   }else{
     const next=school.ids.find(id=>!y.people[id].exams[q]?.win);
     const instructions=pending?'원장님의 결정이 필요합니다.':due?ready?'세 학생 모두 통과했습니다.':warning:
-      '사건이 발생하면 진행을 멈춥니다. 학생별 습득 기술을 눌러 집중 목표를 정하세요.';
+      '한 주를 길드 의뢰에 쓸 수 있습니다. 사건이 발생하면 진행을 멈춥니다.';
     const cards=school.ids.map(id=>{
       const s=enrolled(id),p=y.people[id],t=school.training[id],last=p.history.at(-1);
       const w=t.choice,e=p.exams[q],focus=p.schedule[i];
@@ -74,6 +79,7 @@ function office(){
         '<button data-field="'+id+'" '+(pending?'disabled':'')+'>'+(due&&!e?.win?'실습 출전':'전투 연습')+'</button></div></article>';
     }).join('');
     $('#desk').innerHTML=head+'<div class="weekHead"><h2>'+icon('train')+(due?'분기 평가 · ':'개인 훈련')+(due?place:'')+'</h2>'+
+      (!pending&&!due?'<button id="guild">'+icon('swords')+'길드 의뢰 <small>3건</small></button>':'')+
       '<button id="guide">육성 안내 '+icon('help')+'</button></div><div class="pupils">'+cards+'</div>'+
       '<div class="timePanel panel"><div><small>'+season+' · '+(q*13+13)+'주 차　'+place+'</small><p>'+instructions+'</p></div><div class="actions">'+
       (pending?'<button class="primary" id="chooseEvent">'+Year.pendingEvent(y).title+'</button>':due?
@@ -83,6 +89,7 @@ function office(){
     renderStudyLinks();
     listen('[data-plan]',({plan})=>schedule(+plan));
     listen('[data-field]',({field})=>enter(+field));
+    if($('#guild'))$('#guild').onclick=guildBoard;
     $('#guide').onclick=guide;
     if(pending)$('#chooseEvent').onclick=yearEvent;
     else if(due)$('#examine').onclick=()=>{
@@ -125,7 +132,7 @@ function yearEvent(){
 }
 function guide(){
   wide('원장의 한 해','<p>한 기수는 52주입니다. 학생별 시간표에서 네 학기 수업을 바꿀 수 있습니다. 같은 기간에 한 학생은 궁술을, 다른 학생은 체력을 기르는 식으로 운영하세요.</p>'+
-    '<p>입학할 때 주특기 기본 기술 하나를 갖습니다. 다른 무기는 수업 또는 분기 실습에서 처음 다루면 기본기를 배웁니다. 마력 제어로 연쇄 번개, 신앙 수련으로 결계, 정령 교감으로 소나기를 배울 수 있습니다.</p>'+
+    '<p>길드 의뢰에서 학생과 베테랑을 짝지어 던전으로 보내세요. 의뢰는 1주 수업을 대신합니다. 실전마다 숙련도와 기술 경험을 얻으며, 전투 사이에 장비를 바꿀 수 있습니다.</p><p>입학할 때 주특기 기본 기술 하나를 갖습니다. 다른 무기는 수업 또는 분기 실습에서 처음 다루면 기본기를 배웁니다. 마력 제어로 연쇄 번개, 신앙 수련으로 결계, 정령 교감으로 소나기를 배울 수 있습니다.</p>'+
     '<p>습득 기술을 눌러 한 가지 집중 목표를 정하세요. 도감에서 필요한 수업을 확인하고 시간표에 배정하면 진도가 빨라집니다. 숙련이 부족하면 진도를 쌓아도 습득을 보류합니다. 분기별 첫 실전에서는 실패해도 경험을 얻습니다. 모의 전투와 재도전에는 학습 보상이 없습니다.</p>'+
     '<p>세계 지도에서 지역의 위험, 교역, 신뢰와 실습·훈련 보정을 볼 수 있습니다. 수업과 실습으로 시간이 지나면 세계도 변합니다. 이전에 수락한 의뢰의 후속 소식이 도착할 수 있습니다.</p>'+
     '<p>무기마다 적성이 달라요. 훈련 1회 또는 교차 실습으로 관찰을 쌓습니다. 2회부터 잠정 평가가 나오고 5회부터 등급을 확인합니다. 실제 분기 실습 첫 출전은 관찰 2회로 기록됩니다.</p>'+
@@ -172,7 +179,10 @@ function studentSheet(id){
   wide(s.name+' · 학생 기록부','<div class="sheetIntro">'+figure(s,school.training[id].choice)+'<div>'+s.origin+' · '+s.trait+
     '<p>재능　'+(school.year.week>=8?p.talent+' 계열 성장 우수':'관찰 중 · 8주 후 평가')+'　/　피로 '+p.fatigue+'　사기 '+p.mood+'　'+(p.injury?'부상 '+p.injury+'주':'건강')+'</p>'+
     '<small>마력 수련 '+p.mana+' / 8　·　'+subjectName(p.path)+'　·　마법 대기 −'+opts.magic*4+'%</small></div></div>'+
-    skillsLearned(p.learning.known,p.learning.learned)+attributes(p)+'<p>근력·정밀·균형은 위력, 민첩·기동은 이동, 지구력·방어는 생존력에 영향을 줍니다. 판단·집중은 공격 속도, 협동은 동행자, 회복력·의지는 피로와 사기에 반영됩니다.</p>'+
+    skillsLearned(p.learning.known,p.learning.learned)+attributes(p)+'<details><summary>능력치가 전투에 미치는 영향</summary><p>근력과 정밀은 무기 피해량에, 민첩은 이동에 영향을 줍니다. 기동이 높으면 진흙에서도 더 빠르게 움직이고, 균형이 높으면 덜 밀려납니다.</p>'+
+    '<p>지구력은 체력을 늘리고 방어는 피해를 줄입니다. 의지는 체력 35% 미만에서 추가로 피해를 줄이고 회복력은 5초마다 체력을 회복시킵니다.</p>'+
+    '<p>판단은 첫 공격, 정밀과 집중은 네 번째마다 기본 공격을 강화합니다. 협동이 높으면 근처 동행자의 공격력이 오릅니다.</p>'+
+    '<p>마력량은 주문 피해, 제어는 마법 보호막, 감응은 상태 효과 지속 시간, 신앙은 회복 주문의 효과를 높입니다.</p></details>'+
     '<p>마력량과 제어는 마법의 재사용을 앞당깁니다. 정령 교감은 감응과 공격력에, 신앙 수련은 신앙과 체력에 힘을 싣습니다. 마지막으로 선택한 경로가 적용됩니다.</p>'+
     '<h2>무기별 숙련도와 교관 평가</h2><div class="grades">'+Students.keys.map(w=>'<div>'+weaponIcon(w)+'<span>'+subjectName(w)+' <b>'+p.stats[w].toFixed(1)+'</b><small>'+Year.assessment(s,p,w)+' · 관찰 '+p.seen[w]+'회</small></span></div>').join('')+'</div>'+
     '<p>2회부터 추정하고 5회에 확인합니다. 숙련 12부터 성장 속도가 완만해집니다.</p>'+

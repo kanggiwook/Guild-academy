@@ -177,6 +177,12 @@ const World=(()=>{
     const delta=adjust(r,{danger:-score,trade:Math.round(score/2),trust:Math.sign(score)*3});
     report(w,r,'outcome','분기 실습 '+attempts+'회 중 '+wins+'회 성공'+delta);
   }
+  function expedition(c,mission,note,win,failed,week){
+    const w=c.world,r=w.regions[mission];
+    const delta=adjust(r,win?{danger:-4,trust:2,trade:1}:failed?{danger:2}:{});
+    report(w,r,'expedition',note+delta);
+    Object.assign(w.news[0],{week,cohort:c.cohort});
+  }
   function modifiers(c,mission){
     const r=c.world?.regions[mission];
     if(!r)return {hp:0,power:0,reward:0,alumni:0};
@@ -200,6 +206,6 @@ const World=(()=>{
       training:bonus((ruins.trade+pass.trade+citadel.trust-150)/8,8)
     };
   }
-  return {init,tick,resolve,outcome,modifiers,market,school};
+  return {init,tick,resolve,expedition,outcome,modifiers,market,school};
 })();
 if(typeof module!=='undefined')module.exports=World;

@@ -1,0 +1,87 @@
+#guild{font-size:15px;padding:9px 16px;background:linear-gradient(105deg,#403529,#302721);color:#ffda8a;border-color:#ae8550}
+#guild:hover{background:#51432d}
+#guild small{border-radius:5px;background:#14172590;padding:2px 6px;font-size:11px}
+.quest .term h1{color:#ffe4b3}
+.quest .term .secondary{flex:none}
+.quest .jobList,.party,.trek,.routes{display:grid;gap:16px}
+.jobList{grid-template-columns:repeat(3,minmax(0,1fr))}
+.jobList button,.party button,.routes button{background:#182136;text-align:left;border:1px solid #3f4d68;overflow:hidden;border-radius:10px}
+.jobList button{display:block;position:relative}
+.jobList button>div{padding:12px 18px}
+.jobList canvas{background:#1e2939}
+.jobRank{position:absolute;left:14px;top:12px;background:#0d1724db;color:#fff3c1;padding:3px 11px;border-radius:5px;font-size:13px;border:1px solid #a7a18273}
+.jobList h2{font-size:20px;margin:3px 0 10px}
+.jobList .line,.party small,.questNote,.pack,.quest .routeHelp,.quest #brief,.routes span{font-size:14px;color:#c5cede;font-weight:400}
+.jobList b,.pack strong,.quest #brief b,.quest #brief small,.quest button[aria-pressed=true] strong{color:var(--gold)}
+.jobList button[aria-pressed=true],.party button[aria-pressed=true],.routes button:hover{border-color:#e8b75f;box-shadow:inset 0 0 0 1px #e8b75f80;background:linear-gradient(110deg,#39302d,#282632)}
+.quest #brief,.questNote{display:flex;gap:16px;align-items:center;background:#0d1423bd;padding:16px;border-radius:7px;border-left:3px solid #cfa45e;margin:14px 0 20px}
+.quest #brief b,.quest #brief small{flex:none}
+.quest #brief small{margin-left:auto;font-size:13px}
+.party{grid-template-columns:1fr 1fr}
+.party button,.adventurer{justify-content:flex-start;width:100%;margin:7px 0 0;gap:10px;padding:4px 16px}
+.party canvas,.adventurer canvas{width:76px}
+.party small,.routes span{display:block;font-size:13px;margin-top:3px}
+.party em{font-size:13px;font-style:normal;margin-left:auto;color:var(--mint)}
+.quest .timePanel{gap:20px}
+.trek{grid-template-columns:minmax(0,2.4fr) minmax(270px,1fr)}
+.chartHead,.adventurer{display:flex;justify-content:space-between;align-items:center}
+.chartHead{margin:4px 0 12px}
+.chartHead small,.routes small,.adventurer small{color:var(--mint)}
+.trailMap{height:312px;position:relative;border:1px solid #364764;border-radius:10px;background:radial-gradient(#40506a66 1px,transparent 1px) 0 0/14px 14px,radial-gradient(ellipse at 30% 60%,#223852,#141c30 77%)}
+.trailMap>svg{position:absolute;width:100%;height:100%;inset:0}
+.trailMap line{stroke:#687f9e;stroke-width:2;stroke-dasharray:4 5}
+.trailMap line.chosen{stroke:#6be1b7;stroke-width:3;stroke-dasharray:none}
+.trailMap button{position:absolute;transform:translate(-50%,-50%);flex-direction:column;gap:3px;font-size:12px}
+.trailMap button:disabled{opacity:.75}
+.trailMap i{display:grid;place-items:center;border-radius:50%;width:48px;height:48px;background:#28344b;border:2px solid #617290;box-shadow:0 0 0 4px #101725;color:#ffaf96}
+.trailMap .camp i{color:var(--mint)}
+.trailMap .cache i{color:var(--gold)}
+.trailMap .boss i{background:#542838;border-color:#b55567}
+.trailMap .visited i{background:#205043;border-color:var(--mint);color:#aff9dc}
+.trailMap button:not(:disabled) i{border-color:var(--gold);box-shadow:0 0 0 4px #453730,0 0 22px #ffb94280}
+.trailMap b{color:#e8eefa;padding:1px 5px;background:#101728;border-radius:4px}
+.questNote{color:#ffe1a6;margin-bottom:0}
+.pack{padding:20px}
+.pack>.line{margin-top:7px}
+.adventurer{padding:0 0 8px;border-bottom:1px solid var(--border)}
+.adventurer div{flex:1;min-width:0}
+.adventurer progress{width:100%;height:10px;accent-color:#5bd4b2}
+.pack p,.quest .routeHelp{color:var(--muted);font-size:13px;margin-top:14px}
+.routes{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.routes button{padding:16px 20px;justify-content:space-between}
+.routes strong{font-size:17px;margin-left:12px}
+#terrainKey{display:flex;justify-content:center;gap:16px;flex-wrap:wrap;color:#bdcce6;font-size:13px}
+#terrainKey span:nth-child(2){color:#e3b785}
+#terrainKey span:last-child{color:#81dcb0}
+.picture.arena .heading{top:2%;left:2%;display:flex;align-items:center;gap:10px;background:#0c1424bb;padding:6px 12px;border-radius:7px}
+.picture.arena .heading h1{font-size:19px}
+.picture.arena #clock{top:2%;right:2%}
+.combatStats{display:flex;flex-wrap:wrap;gap:5px 13px;color:#c8d8ef;font-size:13px;padding:8px 11px;background:#0d1425;border-radius:7px}
+.combatStats b{color:var(--mint)}
+#hint .combatStats{margin-top:7px}
+@media(max-width:850px){
+.trek{grid-template-columns:1fr}
+.quest .pack{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;padding:12px}
+.pack h2,.pack>.line,.pack p{grid-column:1/-1}
+.party button{padding:3px;gap:2px}.party em{display:none}
+.jobList button>div{padding:10px}.jobList h2{font-size:16px}
+.jobList .line,.quest #brief{flex-wrap:wrap;gap:5px}
+}
+@media(max-width:620px){
+.weekHead{flex-wrap:wrap;gap:4px}.weekHead h2{font-size:15px}#guide{font-size:12px;padding:3px}#guild{font-size:13px;padding:6px 8px}#guild small{display:none}
+.jobList,.party{grid-template-columns:1fr;gap:8px}.jobList button{display:flex;justify-content:flex-start;gap:6px}.jobList canvas{width:32%;height:88px;object-fit:cover;object-position:80% center}
+.jobList h2{margin:0 0 4px}.jobRank{top:4px;left:4px;font-size:11px;padding:1px 4px}
+.jobList .line,.jobList small{font-size:11px}.jobList button>div{padding:4px;flex:1}
+.quest .term h1{font-size:23px}.quest .term small{font-size:13px}
+.party button{padding-right:10px}.party canvas,.adventurer canvas{width:50px}.adventurer{gap:2px}.party em{display:block}
+.quest .timePanel{align-items:stretch;flex-direction:column}
+.trailMap i{width:36px;height:36px}.trailMap button{font-size:10px}
+#terrainKey{font-size:11px;gap:3px 9px}
+.picture.arena .heading{padding:4px 6px}.picture.arena .heading h1{font-size:13px}.picture.arena .heading span{display:none}
+}
+#health .line{position:relative;padding:10px 0;border:0}
+#health progress{position:absolute;bottom:0;width:100%;height:6px;accent-color:#69d3ae}
+#health progress.enemy{accent-color:#e07769}
+.threats{display:grid;gap:8px;background:#121a2b;border-radius:8px;color:#bbc9e4;padding:13px;font-size:13px}
+.threats b{color:#f7c986}
+.jobList .bonus{display:block;color:var(--mint);margin-top:4px}

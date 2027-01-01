@@ -363,27 +363,47 @@ const Engine = (() => {
     return s.group === 'magic' ? round(s.cd * (1 - Math.trunc(clamp(magic, 0, 8)) * .04)) : s.cd;
   }
 
+  // Maximum HP, movement per tick, reach, hit strength, recovery ticks.
+  const species = {
+    wolf:[74,3.85,42,9,12], orc:[107,2.7,53,14,19], slime:[86,2.25,43,8,16],
+    bat:[60,3.65,128,6,12], shaman:[72,2.6,158,9,17], golem:[128,2.15,54,15,22]
+  };
   function simulate(stats, weapon, tactic, loadout, difficulty = 'normal', options = {}) {
     const skill = stats[weapon] ?? initial()[weapon];
     const equipped = [byId.get(loadout?.[0]), byId.get(loadout?.[1])]
       .filter((s, i) => s && s.group === (i ? 'magic' : weapon) &&
         (!Array.isArray(options.known) || options.known.includes(s.id)));
-    const modern = Array.isArray(options.known) || equipped.length > 0;
+    const expedition = options.expedition;
+    const seeded = Number.isInteger(options.arenaSeed) || !!expedition;
+    const maps = seeded && (typeof module === 'undefined' ? Arena : require('./arena.js'));
+    const contracts = expedition && (typeof module === 'undefined' ? Contracts : require('./contracts.js'));
+    const arena = seeded && maps.generate(options.arenaSeed, options.mission, options.stance, expedition);
+    const nav = seeded && maps.navigation(arena);
+    const visible = (u,t) => !nav || nav.clear(u,t);
+    const attr = key => seeded && Number.isFinite(options.attrs?.[key]) ? clamp(options.attrs[key],1,20) : 10;
+    const modifier = key => attr(key) - 10;
+    const modern = seeded || Array.isArray(options.known) || equipped.length > 0;
     const support = Math.trunc(clamp(options.assist, 0, 4));
     const mission = ['ruins', 'pass', 'citadel'].includes(options.mission) ? options.mission : 'canal';
-    const advanced = mission !== 'canal';
+    const advanced = expedition || mission !== 'canal';
     const mentor = Math.trunc(clamp(options.mentor, 0, 3));
     const start = options.stance === 'front' ? 202 : options.stance === 'rear' ? 76 : 112;
     const { reach, speed, hp, power, growth, delay, floor } = weapons[weapon];
-    const attack = Math.round(power + skill * growth + clamp(options.power, 0, 8));
+    const attack = Math.round(power + skill * growth + clamp(options.power, 0, 8)
+      + modifier(weapon === 'bow' ? '정밀' : '근력') * .22);
     const interval = Math.max(floor, Math.round(delay - skill * .3)) - Math.trunc(clamp(options.haste, 0, 2));
     // 기술을 사용하지 않은 기존 실습 기록은 원래 조건으로 재현한다.
     const hard = difficulty === 'hard';
+    const terrainScale = seeded ? {canal:.87, ruins:.94, pass:1.02, citadel:1.17}[mission] : 1;
     const hpScale = (!modern && !advanced ? 1 : hard ? 1.66 : 1.48) *
-      { canal:1, ruins:1.24, pass:1.56, citadel:1.8 }[mission] * (1-support*.13);
+      { canal:1, ruins:1.24, pass:1.56, citadel:1.8 }[mission] * (1-support*.13) * terrainScale;
 
     function unit(id, x, y, hp, speed, range, damage, interval) {
-      if (id.startsWith('g')) {
+      if (seeded) {
+        ({x,y}=arena.starts[id]);
+        speed *= 1.23;
+      }
+      if (!expedition && id.startsWith('g')) {
         hp = Math.round(hp * hpScale);
         if (modern || advanced) damage += hard ? 3 : 1;
         if (support) damage = Math.max(1, damage - 2 * support);
@@ -392,14 +412,35 @@ const Engine = (() => {
         stunned: 0, rooted: 0, marked: 0, poisoned: 0, bleeding: 0, ward: 0, shield: 0,
         burned: 0, slowed: 0, taunted: 0, weakened: 0, delay: 0, swings: 0, buffs: [], barriers: new Map() };
     }
-    const leon = unit('leon', start, 187, hp + Math.round(clamp(options.hp, -25, 35)),
-      speed + clamp(options.speed, -.7, 1.2), reach, attack, interval);
+    const leon = unit('leon', start, 187, hp + Math.round(clamp(options.hp, -25, 35) + modifier('지구력') * 1.5),
+      speed + clamp(options.speed, -.7, 1.2) + modifier('민첩') * .04, reach, attack, interval);
     const vet = unit('vet', 168, 152, 120 + mentor * 12, 2.3, 63, 10 + mentor, 14);
-    const herb = unit('herb', 52, 222, 50, 0, 0, 0, 0);
-    const g1 = unit('g1', 326, 152, 96, 2.4, 41, 10, 15);
-    const g2 = unit('g2', 430, 168, 86, 2.1, 122, 7, 15);
-    const g3 = unit('g3', 382, 222, 84, 2.8, 40, 10, 16);
-    if (mission === 'ruins') {
+    // Escort skills protect the travelling companion on missions without a civilian.
+    const herb = expedition ? vet : unit('herb', 52, 222, seeded ? 64 : 50, 0, 0, 0, 0);
+    const labels = {...names};
+    if (seeded && options.escort?.name) labels.vet = options.escort.name;
+    function monster(id, index, stats) {
+      if (!expedition) return unit(id,...stats);
+      const type = expedition.monsters[index], boss = !!expedition.boss && index === 0;
+      const [hp,speed,range,damage,delay] = species[type];
+      const rank = clamp(expedition.rank || 1,1,3)-1;
+      const scale = (1+rank*.44) * (boss ? 1.60 : 1);
+      const enemy = unit(id,0,0,Math.round(hp*scale),speed,range,
+        damage + rank*2 + (boss?3:0),delay);
+      labels[id] = contracts.monsters[type].name;
+      return Object.assign(enemy,{type,boss});
+    }
+    const g1 = monster('g1',0,[326,152,96,2.4,41,10,15]);
+    const g2 = monster('g2',1,[430,168,86,2.1,122,7,15]);
+    const g3 = monster('g3',2,[382,222,84,2.8,40,10,16]);
+    if (expedition) {
+      if (expedition.veteran === 'archer') Object.assign(vet,{range:205,damage:17+mentor,interval:12});
+      if (expedition.veteran === 'healer') Object.assign(vet,{range:118,damage:8+mentor});
+      if (expedition.veteran === 'guard') vet.maxHp+=45;
+      const vitality = (u,n) => Math.round(u.maxHp * clamp(n ?? 1,0,1));
+      leon.hp=vitality(leon,expedition.vitality);
+      vet.hp=vitality(vet,expedition.vetVitality);
+    } else if (mission === 'ruins') {
       g2.range = 158;
       g2.interval = 16;
       g3.damage -= 4;
@@ -413,7 +454,9 @@ const Engine = (() => {
       g2.speed = 2.5;
       g3.speed = 4.2;
     }
-    const allies = [leon, vet, herb];
+    const metrics = {damage:attack,interval:interval/10,range:reach,speed:round(leon.speed*10),
+      maxHp:leon.maxHp,distance:0,mudTicks:0,coverBlocked:0,blockedTicks:0};
+    const allies = expedition ? [leon, vet] : [leon, vet, herb];
     const enemies = [g1, g2, g3];
     const units = [...allies, ...enemies];
     const alive = u => u.hp > 0;
@@ -421,6 +464,14 @@ const Engine = (() => {
     const nearest = (u, list) => list.filter(alive).sort((a, b) => distance(u, a) - distance(u, b))[0];
 
     function target(u) {
+      if (expedition) {
+        if (u === leon) return tactic === 'guard' ? nearest(alive(vet)?vet:leon,enemies) : priority.find(alive);
+        if (u === vet) return nearest(vet,enemies);
+        if (u.taunted > tick && alive(leon)) return leon;
+        if (alive(vet) && expedition.veteran === 'guard' && u !== g3) return vet;
+        if (u.type === 'wolf' && alive(leon)) return leon;
+        return nearest(u,allies);
+      }
       if (u === leon) return priority.find(alive);
       if (u === vet) return enemies.find(alive);
       if (u.taunted > tick && alive(leon)) return leon;
@@ -452,9 +503,11 @@ const Engine = (() => {
       if (u.slowed > tick) return '둔화';
       if (u.weakened > tick) return '약화';
       if (u.delay) return '지연';
-      if (mission === 'citadel' && enemies.includes(u) && enemies.some(e => !alive(e))) return '격노';
+      if (!expedition && mission === 'citadel' && enemies.includes(u) && enemies.some(e => !alive(e))) return '격노';
       const active = u.buffs.find(b => b.until > tick);
       if (active) return active.label;
+      if (nav && nav.cover(u)) return '엄폐';
+      if (nav && nav.mud(u)) return '진흙';
       if (allies.includes(u)) {
         if (counterUntil > tick) return '반격';
         if (u !== herb && hasteUntil > tick) return '가속';
@@ -469,6 +522,7 @@ const Engine = (() => {
         frame.shield = u.ward + u.shield;
         for (const strength of u.barriers.values()) frame.shield += strength;
         frame.status = status(u);
+        if (u.type) Object.assign(frame,{type:u.type,boss:u.boss});
       }
       return frame;
     });
@@ -478,9 +532,9 @@ const Engine = (() => {
     const delayed = new Map();
 
     function log(u, t, id, damage, heal = 0) {
-      const action = id ? byId.get(id).name : names[u.id];
+      const action = id ? byId.get(id).name : labels[u.id];
       const amount = heal ? ' +' + heal : damage ? ' −' + damage : '';
-      const event = { tick, from: u.id, to: t.id, damage, text: action + ' → ' + names[t.id] + amount };
+      const event = { tick, from: u.id, to: t.id, damage, text: action + ' → ' + labels[t.id] + amount };
       if (id) event.skill = id;
       if (heal) event.heal = heal;
       events.push(event);
@@ -488,6 +542,23 @@ const Engine = (() => {
 
     function hit(u, t, amount, id) {
       if (!alive(t)) return 0;
+      if (nav) {
+        if (id && byId.get(id).group === 'magic') amount = Math.round(amount * (1+modifier('마력량')*.018));
+        if (!id && u === leon && (u.swings+1)%4 === 0) amount += Math.floor((attr('정밀')+attr('집중'))/6);
+        if (!id && u === leon && u.swings===0) amount += Math.floor(attr('판단')/3);
+        if (!id && u === vet && alive(leon) && distance(vet,leon)<130) amount += Math.floor(attr('협동')/6);
+        if (u.range>=120 && !id && nav.cover(t)) {
+          const saved=Math.round(amount*.3);
+          if(t===leon)metrics.coverBlocked+=saved;
+          amount-=saved;
+        }
+        if (t === leon) {
+          amount -= Math.floor(attr('방어')/8);
+          if (t.hp<t.maxHp*.35) amount -= Math.floor(attr('의지')/7);
+        }
+        if (t.type === 'golem' && !id) amount-=2;
+        amount=Math.max(0,amount);
+      }
       if (t === leon && weapon === 'shield') amount = Math.max(0, amount - 2);
       const reflect = allies.includes(t) && tick < counterUntil;
       if (reflect) amount = Math.max(0, amount - 4);
@@ -519,10 +590,12 @@ const Engine = (() => {
       return damage;
     }
 
-    function heal(t, amount, id) {
+    function heal(t, amount, id, source = leon) {
+      if (!alive(t)) return;
+      if (nav && id) amount = Math.round(amount * (1+modifier('신앙')*.03));
       const gain = Math.min(t.maxHp - t.hp, amount);
       t.hp += gain;
-      log(leon, t, id, 0, gain);
+      if(gain||!nav) log(source, t, id, 0, gain);
     }
 
     // 동시 효과는 기술별로 따로 유지한다. 같은 기술을 갱신해도 중첩되지 않는다.
@@ -542,9 +615,9 @@ const Engine = (() => {
     }
 
     const lowest = list => list.filter(alive).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
-    const around = (center, radius) => enemies.filter(u => alive(u) && distance(center, u) <= radius);
+    const around = (center, radius) => enemies.filter(u => alive(u) && distance(center, u) <= radius && visible(center,u));
     function pickTarget({ range, aim }) {
-      const options = priority.filter(u => alive(u) && distance(leon, u) <= range);
+      const options = priority.filter(u => alive(u) && distance(leon, u) <= range && visible(leon,u));
       if (!options.length) return;
       switch (aim) {
         case 'near': return nearest(leon, options);
@@ -570,14 +643,27 @@ const Engine = (() => {
       u.x = Math.min(440, Math.max(40, x));
     }
 
+    function shove(u,origin,n) {
+      if (u===leon && n>0) n *= 1-modifier('균형')*.045;
+      nav.move(u,origin,-n,units,true);
+    }
+    function dash(t) {
+      nav.move(leon,t,Math.max(0,distance(t,leon)-36),units,true);
+    }
+    function projection(u,t) {
+      const dx=t.x-leon.x,dy=t.y-leon.y;
+      const k=((u.x-leon.x)*dx+(u.y-leon.y)*dy)/(dx*dx+dy*dy);
+      return {along:k,side:Math.hypot(u.x-leon.x-k*dx,u.y-leon.y-k*dy)};
+    }
     function perform(id, t, effects) {
       const strike = (u, amount) => hit(leon, u, amount, id);
-      const others = () => enemies.filter(u => alive(u) && u !== t);
-      const displace = (u, n) => shift(u, (u.x < leon.x ? -1 : 1) * n);
-      const apply = (u, key, time) => { u[key] = Math.max(u[key], tick + time); };
+      const others = () => enemies.filter(u => alive(u) && u !== t && visible(t,u));
+      const displace = (u, n) => nav ? shove(u,leon,n) : shift(u, (u.x < leon.x ? -1 : 1) * n);
+      const apply = (u, key, time) => { u[key] = Math.max(u[key], tick + time + (nav && byId.get(id).group==='magic' ?
+        Math.round(modifier('감응')*.3) : 0)); };
       const shield = (u, amount) => {
         if (!alive(u)) return;
-        u.barriers.set(id, amount);
+        u.barriers.set(id, amount + (nav && byId.get(id).group==='magic' ? Math.round(modifier('제어')*.4) : 0));
         log(leon, u, id, 0);
       };
       const restore = (u, amount) => {
@@ -594,7 +680,8 @@ const Engine = (() => {
         switch (op) {
           case 'hit': strike(t, n); break;
           case 'dash':
-            shift(leon, Math.sign(t.x - leon.x) * Math.max(0, Math.abs(t.x - leon.x) - 36));
+            if (nav) dash(t);
+            else shift(leon, Math.sign(t.x - leon.x) * Math.max(0, Math.abs(t.x - leon.x) - 36));
             strike(t, n);
             break;
           case 'wound': strike(t, n + Math.floor((leon.maxHp - leon.hp) / 4)); break;
@@ -615,7 +702,7 @@ const Engine = (() => {
           case 'echo': followUp(t, n, id, a, 1); break;
           case 'bloom':
             schedule(a, () => {
-              const foe = enemies.filter(alive).sort((x, y) => x.hp - y.hp)[0];
+              const foe = enemies.filter(u => alive(u) && visible(leon,u)).sort((x, y) => x.hp - y.hp)[0];
               if (foe) strike(foe, n);
             });
             break;
@@ -631,6 +718,11 @@ const Engine = (() => {
           case 'split': for (const u of others()) strike(u, n); break;
           case 'line':
             for (const u of others()) {
+              if (nav) {
+                const {along,side}=projection(u,t);
+                if (along>0 && along<1 && side<=46 && visible(leon,u)) strike(u,n);
+                continue;
+              }
               const k = (u.x - leon.x) / (t.x - leon.x);
               if (k > 0 && k < 1 && Math.abs(u.y - leon.y - k * (t.y - leon.y)) <= 46) strike(u, n);
             }
@@ -654,11 +746,11 @@ const Engine = (() => {
           case 'blind': for (const u of around(t, n)) apply(u, 'weakened', a); break;
           case 'silence': for (const u of around(t, n)) u.delay += a; break;
           case 'push': displace(t, n); break;
-          case 'pull': displace(t, -Math.min(n, Math.abs(t.x - leon.x))); break;
-          case 'retreat': shift(leon, t.x > leon.x ? -n : n); break;
+          case 'pull': displace(t, -Math.min(n, nav ? distance(t,leon) : Math.abs(t.x - leon.x))); break;
+          case 'retreat': if (nav) shove(leon,t,n); else shift(leon, t.x > leon.x ? -n : n); break;
           case 'repel': for (const u of around(t, 110)) displace(u, n); break;
           case 'gather':
-            for (const u of others()) shift(u, Math.sign(t.x - u.x) * Math.min(n, Math.abs(t.x - u.x)));
+            for (const u of others()) if (nav) shove(u,t,-n); else shift(u, Math.sign(t.x - u.x) * Math.min(n, Math.abs(t.x - u.x)));
             break;
           case 'escort': shield(herb, n); break;
           case 'protect': shield(vet, n); break;
@@ -695,7 +787,7 @@ const Engine = (() => {
         return;
       }
       const foes = enemies.filter(alive);
-      const inRange = (u, range) => alive(u) && distance(leon, u) <= range;
+      const inRange = (u, range) => alive(u) && distance(leon, u) <= range && visible(leon,u);
       const close = foes.some(u => inRange(u, 175));
       if (!close && !['rain', 'snipe', 'snare'].includes(id)) return;
       const weakest = allies.filter(alive).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
@@ -707,9 +799,9 @@ const Engine = (() => {
       if (id === 'snipe') t = foes.filter(u => inRange(u, range))
         .sort((a, b) => distance(leon, b) - distance(leon, a))[0];
       if (id === 'execute') t = foes.find(u => inRange(u, reach) && u.hp <= u.maxHp * .45);
-      if (id === 'nova') t = nearest(herb, foes);
+      if (id === 'nova') t = nearest(herb, nav ? foes.filter(u=>inRange(u,175)) : foes);
       if (id === 'drain' && weakest.hp === weakest.maxHp) return;
-      if (id === 'chain' || id === 'drain') t = priority.find(alive);
+      if (id === 'chain' || id === 'drain') t = priority.find(u=>nav ? inRange(u,175) : alive(u));
       if (id === 'mend') t = weakest.hp <= weakest.maxHp * .8 ? weakest : null;
       if (['banner', 'riposte', 'aegis', 'haste'].includes(id)) {
         if (id !== 'aegis' && !foes.some(u => inRange(u, reach + 12))) return;
@@ -721,7 +813,7 @@ const Engine = (() => {
       const strike = (enemy, amount) => hit(leon, enemy, amount, id);
       const area = (center, radius, amount, stun = 0) => {
         for (const enemy of foes) {
-          if (distance(center, enemy) > radius) continue;
+          if (distance(center, enemy) > radius || !visible(center,enemy)) continue;
           enemy.stunned = Math.max(enemy.stunned, tick + stun);
           strike(enemy, amount);
         }
@@ -730,7 +822,8 @@ const Engine = (() => {
         case 'cleave': area(leon, 95, 22); break;
         case 'rush': {
           const dx = t.x - leon.x;
-          leon.x += Math.sign(dx) * Math.max(0, Math.abs(dx) - 36);
+          if (nav) dash(t);
+          else leon.x += Math.sign(dx) * Math.max(0, Math.abs(dx) - 36);
           strike(t, 18);
           break;
         }
@@ -743,7 +836,9 @@ const Engine = (() => {
         case 'rend': t.bleeding = tick + 30; strike(t, 10); followUp(t, 5, id, 10, 3); break;
         case 'pierce': {
           strike(t, 14);
-          const behind = foes.find(u => (u.x - t.x) * (t.x - leon.x) > 0);
+          const behind = foes.find(u => nav ?
+            visible(t,u) && projection(u,t).along>1 && projection(u,t).side<44 :
+            (u.x - t.x) * (t.x - leon.x) > 0);
           if (behind) strike(behind, 14);
           break;
         }
@@ -756,7 +851,7 @@ const Engine = (() => {
           if (id === 'banner') bannerUntil = tick + 40;
           for (const ally of allies.filter(alive)) {
             if (id === 'banner') ally.ward = 10;
-            else ally.shield = 16;
+            else ally.shield = 16 + Math.round(modifier('제어')*.4);
             log(leon, ally, id, 0);
           }
           break;
@@ -775,7 +870,7 @@ const Engine = (() => {
             if (!next) break;
             strike(next, amount);
             remaining.delete(next);
-            next = nearest(next, [...remaining]);
+            next = nearest(next, [...remaining].filter(u=>visible(next,u)));
           }
           break;
         }
@@ -794,20 +889,57 @@ const Engine = (() => {
       }
     }
 
-    for (tick = 1; tick <= 240; tick++) {
+    function approach(u,t,d) {
+      const clear=visible(u,t);
+      const mud=nav.mud(u);
+      let step=u.speed*(tick < u.slowed ? .5 : 1);
+      if (mud) step *= u===leon ? .60+modifier('기동')*.025 : .60;
+      if (u===leon) {
+        if (!clear) metrics.blockedTicks++;
+        if (mud) metrics.mudTicks++;
+      }
+      if (clear) step=Math.min(step,d-u.range+.1);
+      nav.move(u,t,step,units);
+    }
+    function recovery() {
+      if (tick%50===0 && alive(leon) && leon.hp<leon.maxHp) {
+        heal(leon,Math.floor(attr('회복력')/3),null);
+      }
+      if (expedition?.veteran==='archer' && tick%35===0 && alive(vet) && tick>=vet.stunned) {
+        const t=nearest(leon,enemies.filter(e=>visible(vet,e)&&distance(vet,e)<=vet.range));
+        if(t)t.rooted=Math.max(t.rooted,tick+12);
+      }
+      if (expedition?.veteran==='healer' && tick%32===0 && alive(vet) && tick>=vet.stunned) {
+        const t=lowest(allies);
+        if (t && visible(vet,t)) heal(t,17,null,vet);
+      }
+      if (expedition) for (const u of enemies) {
+        if(u.type!=='shaman'||!alive(u)||tick<u.stunned||tick%45) continue;
+        const t=lowest(enemies);
+        if(t && visible(u,t)) heal(t,11,null,u);
+      }
+    }
+    const failed = () => expedition ? !alive(leon) : !alive(herb) || (advanced && !alive(leon));
+    for (tick = 1; tick <= 240 && (!expedition || alive(leon)); tick++) {
+      const fromX=leon.x,fromY=leon.y;
+      if (nav) recovery();
       for (const resolve of delayed.get(tick) || []) resolve();
       for (const s of equipped) {
         if (!alive(leon) || tick < leon.stunned || !enemies.some(alive)) break;
         activate(s);
       }
       for (const u of units) {
-        if (advanced && (!alive(leon) || !alive(herb))) break;
-        if (!alive(u) || u === herb || tick < u.stunned) continue;
+        if (advanced && failed()) break;
+        if (!alive(u) || (!expedition && u === herb) || tick < u.stunned) continue;
         const t = target(u);
         if (!t) continue;
         const d = distance(u, t);
-        if (d > u.range) {
+        if (d > u.range || !visible(u,t)) {
           if (tick < u.rooted) continue;
+          if (nav) {
+            approach(u,t,d);
+            continue;
+          }
           const step = Math.min(u.slowed > tick ? u.speed / 2 : u.speed, d - u.range + 0.1) / d;
           u.x += (t.x - u.x) * step;
           u.y += (t.y - u.y) * step;
@@ -824,20 +956,31 @@ const Engine = (() => {
             u.delay = 0;
             continue;
           }
-          hit(u, t, u.damage - (u.weakened > tick ? 4 : 0));
+          const extra = u.type==='wolf' && u.swings%3===0 ? 4 : 0;
+          hit(u, t, u.damage + extra - (u.weakened > tick ? 4 : 0));
           u.swings++;
           if (ally && tick < bannerUntil && alive(t)) hit(u, t, 4, 'banner');
           u.ready = tick + (ally && tick < hasteUntil ? Math.ceil(u.interval / 2) : u.interval);
+          if (expedition) {
+            if (u.type==='slime') t.slowed=tick+17;
+            if (u.type==='orc' && alive(t)) shove(t,u,19);
+            if (u.type==='golem' && u.swings%2===0) t.stunned=tick+5;
+            continue;
+          }
           if (mission === 'ruins' && u === g3 && u.swings % 2) u.ready = tick + 4;
-          if (mission === 'pass' && u === g1 && alive(t)) shift(t, -16);
+          if (mission === 'pass' && u === g1 && alive(t)) { if(nav) shove(t,u,16); else shift(t,-16); }
           if (mission === 'citadel' && !ally && enemies.some(e => !alive(e))) u.ready -= 4;
         }
       }
+      if(nav) metrics.distance+=Math.hypot(leon.x-fromX,leon.y-fromY);
       frames.push(snapshot());
-      if (!alive(herb) || !enemies.some(alive) || (advanced && !alive(leon))) break;
+      if (failed() || !enemies.some(alive)) break;
     }
-    const success = alive(herb) && !enemies.some(alive) && (!advanced || alive(leon));
-    const summary = advanced
+    const success = !failed() && !enemies.some(alive);
+    const summary = expedition
+      ? success ? '적을 모두 쓰러뜨렸습니다. 학생이 생환했습니다.' :
+        !alive(leon) ? '학생이 쓰러져 원정에서 후퇴했습니다.' : '24초 안에 적을 모두 처치하지 못했습니다.'
+      : advanced
       ? success ? '적을 모두 쓰러뜨렸습니다. 학생과 약초사가 함께 생환했습니다.'
         : !alive(herb) ? '약초사가 쓰러졌습니다. 후방을 엄호할 기술을 준비하세요.'
           : !alive(leon) ? '학생이 쓰러졌습니다. 출발 위치와 방어 기술을 점검하세요.'
@@ -846,7 +989,8 @@ const Engine = (() => {
       ? '고블린을 모두 쓰러뜨렸습니다. 약초사는 체력 ' + herb.hp + '을 남기고 수로를 건넜습니다.'
       : !alive(herb) ? '약초사가 쓰러졌습니다. 후위로 파고든 적을 더 빨리 막아야 합니다.'
         : '제한 시간 안에 고블린을 모두 처치하지 못했습니다.';
-    return { frames, events, casts, success, summary };
+    metrics.distance=Math.round(metrics.distance);
+    return { frames, events, casts, success, summary, ...(seeded ? {arena,metrics} : {}) };
   }
 
   return { initial, train, simulate, skills, cooldown };

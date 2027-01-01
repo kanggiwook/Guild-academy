@@ -24,12 +24,13 @@ const icon = key => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon)));
 const weapons = { sword:['검술','C','검'], spear:['창술','S','창'], bow:['궁술','A','활'], dagger:['단검술','','단검'],axe:['도끼술','','도끼'],hammer:['망치술','','망치'],shield:['방패술','','방패'],staff:['지팡이술','','지팡이'] };
 const orders = {guard:'후위 엄호',front:'전열 집중'};
+const orderLabel=(key,trip=playOptions?.expedition)=>key==='guard'&&trip?'동료 엄호':orders[key];
 const skillById = Object.fromEntries(Engine.skills.map(s => [s.id, s]));
 const defaults = {sword:'cleave', spear:'sweep', bow:'rain', dagger:'knifeRush',axe:'chop',hammer:'slam',shield:'bash',staff:'staffJab', magic:'chain'};
 const equipped = {...defaults};
-let playOptions=null,deployment;
+let playOptions=null,deployment,layout;
 let difficulty='normal', legacyReplay=false;
-let fightSkills=[];
+let fightSkills=[],combatSnapshot;
 function loadout(){
   if(replayOnly)return [equipped[choice],equipped.magic];
   const p=school.year.people[student.id];
@@ -76,17 +77,17 @@ function popup(title,html){
 }
 $('#close').onclick=()=>modal.close();
 $('#help').onclick=()=>popup('실습 안내',
-  '<p>한 해 동안 13주마다 실전을 치릅니다. 그 외 기간에는 자유롭게 연습할 수 있어요. 원장실에서 개인 훈련을 편성합니다.</p><p>배운 무기 기술과 마법을 하나씩 장착하세요. 미습득 스킬을 도감에서 골라 집중 목표로 지정할 수 있습니다. 첫 실전 출전은 성공 여부와 관계없이 학습에 반영됩니다. 기술은 조건을 만족하면 자동으로 발동합니다. 전술과 출발 위치, 어려움을 바꾸며 실험하세요.</p><p>수로에서는 약초사를, 다음 세 실습에서는 약초사와 학생을 모두 살려야 합니다. 24초 안에 적을 쓰러뜨리세요. 실패하면 장착 스킬과 무기를 바꿔 다시 도전할 수 있습니다.</p>');
+  '<p>분기마다 호위 시험을 치르고 수업 주간에는 길드 의뢰에 나갈 수 있습니다. 던전에서는 베테랑과 함께 학생이 살아서 적을 전멸시키세요. 사선이 막히면 엄폐물을 우회합니다. 원장실에서 개인 훈련을 편성합니다.</p><p>배운 무기 기술과 마법을 하나씩 장착하세요. 미습득 스킬을 도감에서 골라 집중 목표로 지정할 수 있습니다. 첫 실전 출전은 성공 여부와 관계없이 학습에 반영됩니다. 기술은 조건을 만족하면 자동으로 발동합니다. 전술과 출발 위치, 어려움을 바꾸며 실험하세요.</p><p>수로에서는 약초사를, 다음 세 실습에서는 약초사와 학생을 모두 살려야 합니다. 24초 안에 적을 쓰러뜨리세요. 실패하면 장착 스킬과 무기를 바꿔 다시 도전할 수 있습니다.</p>');
 function resultData(b){
   const f=b.frames.at(-1);
-  return {win:b.success, hp:f.find(u=>u.id==='herb').hp, time:(b.frames.length-1)/10,
+  return {win:b.success, hp:f.find(u=>u.id==='herb')?.hp??f[0].hp, time:(b.frames.length-1)/10,
     damage:b.events.filter(e=>e.from==='leon').reduce((n,e)=>n+e.damage,0)};
 }
 $('#book').onclick=()=>{
   popup('실습 기록', records.length ? '<small>최근 12회 · 훈련과 전술을 불러와 비교해 보세요.</small>'+records.map((r,i)=>{
     const data=resultData(Engine.simulate(r.snapshot||Students.train(recordStudent(r),r.plan),r.weapon,r.tactic,r.loadout,r.difficulty,r.options));
     const build=r.loadout?levelName(r.difficulty)+' · '+buildName(r.loadout):'v0.1 · 스킬 도입 전';
-    return '<div class="entry"><small>'+recordStudent(r).name+' · '+build+'</small><div class="line"><b>'+(data.win?'성공':'실패')+' · '+weapons[r.weapon][2]+' / '+orders[r.tactic]+'</b><button class="secondary" data-load="'+i+'">기록 재생</button></div><small>'+(r.snapshot?r.when+'주 · '+dungeons[r.options.mission][0]:r.plan.map(w=>weapons[w][2]).join(' → '))+'　·　'+data.time+'초　·　약초사 HP '+data.hp+'</small></div>';
+    return '<div class="entry"><small>'+recordStudent(r).name+' · '+build+'</small><div class="line"><b>'+(data.win?'성공':'실패')+' · '+weapons[r.weapon][2]+' / '+orderLabel(r.tactic,r.options?.expedition||null)+'</b><button class="secondary" data-load="'+i+'">기록 재생</button></div><small>'+(r.snapshot?r.when+'주 · '+(r.options.expedition?.room||dungeons[r.options.mission][0]):r.plan.map(w=>weapons[w][2]).join(' → '))+'　·　'+data.time+'초　·　'+(r.options?.expedition?'학생':'약초사')+' HP '+data.hp+'</small></div>';
   }).join(''):'<p>완료한 실습이 없습니다. 전투 연습이나 분기 실습에 도전하세요.</p>');
   document.querySelectorAll('[data-load]').forEach(el=>el.onclick=()=>{
     const r=records[el.dataset.load];
@@ -121,24 +122,41 @@ function prepare(){
   syncStudent();
   const y=school.year;
   stats=replayOnly?Students.train(student,plan):y.people[student.id].stats;
-  if(!replayOnly)playOptions=Year.options(school,student.id);
-  deployment=Engine.simulate(stats,choice,tactic,loadout(),difficulty,playOptions).frames[0];
+  if(!replayOnly)playOptions=y.trip?Expedition.options(school):Year.options(school,student.id);
+  const trip=playOptions.expedition;
+  const preview=Engine.simulate(stats,choice,tactic,loadout(),difficulty,playOptions);
+  deployment=preview.frames[0];layout=preview.arena;
+  const canvas=$('.picture canvas');
+  canvas.width=layout?1200:960;canvas.height=layout?800:540;
+  ctx.setTransform(2,0,0,2,0,0);ctx.imageSmoothingEnabled=false;
+  $('.picture').classList.toggle('arena',!!layout);
+  $('#terrainKey').hidden=!layout;
+  for(const key of ['#classList','#reset','#book'])$(key).hidden=!!y.trip;
+  $('#home').disabled=false;
+  $('.mission span').innerHTML=icon('target')+(trip?'토벌 목표':'실습 목표');
+  $('#home').innerHTML=icon('undo')+(y.trip?'탐험 경로':'원장실');
   const [place,threat]=dungeons[playOptions.mission||'canal'];
-  $('.heading h1').textContent=place;
-  $('.picture canvas').ariaLabel=student.name+' · '+place;
-  $('.mission div').textContent=(playOptions.mission&&playOptions.mission!=='canal'?'학생과 약초사 생존':'약초사 생존')+' · 24초 내 전멸';
+  $('#fightType').textContent=trip?trip.boss?'우두머리':'길드 의뢰':'호위 실습';
+  $('.heading h1').textContent=trip?.room||place;
+  canvas.ariaLabel=student.name+' · '+(trip?.place||place);
+  $('.mission div').textContent=(trip?'학생 생존':playOptions.mission&&playOptions.mission!=='canal'?'학생과 약초사 생존':'약초사 생존')+' · 24초 내 전멸';
   names.vet=playOptions.escort?.name||'베테랑';
+  ['고블린 전사','투석병','습격병'].forEach((v,i)=>{
+    names['g'+(i+1)]=trip?(trip.boss&&!i?'★ ':'')+Contracts.monsters[trip.monsters[i]].name:v;
+  });
   $('#progress').disabled=replayOnly;
   battle=null;tick=0;ended=false;lastIndex=-1;legacyReplay=false;
   $('#training').hidden=$('#settings').hidden=false;
   $('#report').hidden=$('#playback').hidden=true;
   $('#spellNotice').hidden=true;
-  $('#difficulty').disabled=false;
+  $('#difficulty').disabled=!!trip;
   $('#difficulty').classList.toggle('hard',difficulty==='hard');
-  $('#difficulty').textContent=levelName(difficulty);
+  $('#difficulty').textContent=trip?ranks[trip.rank]:levelName(difficulty);
+  $('[data-tactic=guard] b').textContent=trip?'동료 엄호':'후위 엄호';
   $('#priority').textContent=tactic==='guard'?'약초사를 노리는 습격병부터 제압합니다.':'베테랑과 함께 고블린 전사부터 공격합니다.';
+  if(trip)$('#priority').textContent=tactic==='guard'?'동행자에게 가장 가까운 적을 우선합니다.':names.g1+'부터 공격합니다.';
   renderSlots();
-  $('#clock').innerHTML='<i></i> 실습 대기';
+  $('#clock').innerHTML='<i></i> 출전 대기';
   document.querySelectorAll('[data-tactic]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.tactic===tactic));
   $('#week').textContent=replayOnly?'기록':(y.week+1)+' / 52주';
   $('#label').innerHTML=icon('swords')+'출전 무기';
@@ -152,24 +170,41 @@ function prepare(){
   });
   const mentors=Year.staff(school.career,'hero');
   $('#formation').innerHTML='<label>출발 위치<select id="stance"><option value="standard">중앙</option><option value="front">전위</option><option value="rear">후위</option></select></label><label>동행<select id="escort"><option value="">베테랑</option>'+mentors.map(a=>'<option value="'+a.uid+'">'+a.person.name+' · '+a.cohort+'기</option>').join('')+'</select></label>';
+  if(trip){
+    $('#escort').innerHTML='<option>'+names.vet+'</option>';
+    $('#escort').disabled=true;
+  }
   const attempted=p.exams[Year.quarter(y)];
   if(attempted&&!attempted.win){
     $('#formation').insertAdjacentHTML('beforeend','<label class="assist"><input id="assist" type="checkbox" '+(t.assist?'checked':'')+'>보충 지도 '+Math.min(4,attempted.tries)+'단계 · 적 약화, 일반 보상에서 8 G 차감</label>');
     $('#assist').onchange=e=>{t.assist=e.target.checked;prepare()};
   }
   $('#stance').value=t.stance;
-  $('#escort').value=mentors.some(a=>a.uid===t.escort)?t.escort:'';
+  if(!trip)$('#escort').value=mentors.some(a=>a.uid===t.escort)?t.escort:'';
   for(const k of ['stance','escort'])$('#'+k).onchange=e=>{t[k]=e.target.value;prepare()};
   $('#hint').textContent=threat+' · 체력 보정 '+(playOptions.hp>0?'+':'')+playOptions.hp+' · 공격 +'+playOptions.power+' · 마법 대기 −'+playOptions.magic*4+'%';
-  if(playOptions.regionNote)$('#hint').textContent+=' · '+playOptions.regionNote;
+  if(trip){
+    const formation={east:'동쪽에서 접근',west:'서쪽에서 접근',north:'북쪽에서 접근',south:'남쪽에서 접근',ambush:'양쪽에서 매복'};
+    $('#hint').textContent=trip.place+' · 적이 '+formation[layout.formation]+' · '+names.vet+' 체력 '+deployment[1].hp+'/'+deployment[1].maxHp;
+  }
+  if(!trip&&playOptions.regionNote)$('#hint').textContent+=' · '+playOptions.regionNote;
   if(playOptions.assist)$('#hint').textContent+=' · 보충 지도 '+playOptions.assist+'단계';
-  $('#undo').ariaLabel='원장실';$('#undo').onclick=office;
-  $('#next').innerHTML=(Year.exam(y)&&!p.exams[Year.quarter(y)]?.win?'분기 실습 시작':'모의 전투')+icon('play');
+  const m=preview.metrics;
+  if(m)$('#hint').insertAdjacentHTML('beforeend','<div class="combatStats"><b>체력 '+deployment[0].hp+'/'+m.maxHp+'</b><span>공격 '+m.damage+'</span><span>주기 '+m.interval+'초</span><span>사거리 '+m.range+'</span><span>이동 '+m.speed+'/초</span></div>');
+  $('#undo').ariaLabel=trip?'탐험 경로':'원장실';$('#undo').onclick=office;
+  $('#next').innerHTML=(trip?'던전 전투 시작':Year.exam(y)&&!p.exams[Year.quarter(y)]?.win?'분기 실습 시작':'모의 전투')+icon('play');
 }
 $('#next').onclick=()=>{tone(523);startBattle(false)};
 function startBattle(legacy){
   legacyReplay=legacy;
   const pair=fightSkills=legacy?[]:loadout();
+  if(!replayOnly&&playOptions.expedition){
+    difficulty='normal';
+    school.year.trip.engaged=true;
+    $('#home').disabled=true;
+    saveSchool();
+  }
+  combatSnapshot={...stats};
   battle=Engine.simulate(stats,choice,tactic,pair,difficulty,playOptions);
   tick=0;speed=settings.speed;paused=false;ended=false;
   $('#training').hidden=$('#settings').hidden=true;
@@ -180,7 +215,12 @@ function startBattle(legacy){
   if(!pair.some(Boolean))$('#castList').innerHTML='<small>기본 공격으로 전투 중</small>';
   $('#seek').max=battle.frames.length-1;
   $('#speed').textContent='×'+speed;
-  $('#report').innerHTML='<h2>'+weapons[choice][2]+' · '+orders[tactic]+'</h2><div id="health"></div><div class="desc">24초 안에 전멸시키고 실습 목표를 지키세요.</div>';
+  const trip=playOptions.expedition;
+  const tips=trip?'<div class="threats">'+[...new Set(trip.monsters)].map(key=>{
+    const m=Contracts.monsters[key];
+    return '<div><b>'+m.name+'</b> '+m.tip+'</div>';
+  }).join('')+'</div>':'';
+  $('#report').innerHTML='<h2>'+weapons[choice][2]+' · '+orderLabel(tactic)+'</h2><div id="health"></div>'+tips+'<div class="desc">24초 안에 모든 적을 쓰러뜨리세요.</div>';
   playback();
   $('.picture').scrollIntoView({block:'nearest'});
 }
@@ -199,10 +239,18 @@ function finish(){
   paused=true;playback();
   if(ended)return;
   ended=true;
-  let discovery=[];
+  $('#home').disabled=false;
+  const trip=playOptions.expedition;
+  let discovery=[],gain=0;
   if(!replayOnly){
-    discovery=markAttempt(battle.success);
-    records.unshift({snapshot:{...stats},options:playOptions,when:school.year.week+1,school:school.key,student:student.id,profile:student.look?student:undefined,plan:plan.slice(),weapon:choice,tactic,loadout:fightSkills.slice(),difficulty});
+    if(trip){
+      const t=school.year.trip;
+      const settled=Expedition.resolve(school,t.room,battle);
+      if(!settled)return;
+      discovery=settled.learned;gain=settled.gain;
+      saveSchool();
+    }else discovery=markAttempt(battle.success);
+    records.unshift({snapshot:combatSnapshot,options:playOptions,when:school.year.week+1,school:school.key,student:student.id,profile:student.look?student:undefined,plan:plan.slice(),weapon:choice,tactic,loadout:fightSkills.slice(),difficulty});
     records=records.slice(0,12);
     storeData(savedKey,records);
   }
@@ -212,10 +260,13 @@ function finish(){
     const count=battle.casts.filter(c=>c.skill===id).length;
     return '<button data-highlight="'+id+'" '+(!count?'disabled':'')+'>'+skillIcon(id)+'<span>'+skillById[id].name+'<br><small>'+(count?'▶ '+count+'회 발동':'발동 없음')+'</small></span></button>';
   }).join('');
-  $('#report').innerHTML='<h2>'+icon('flag')+(d.win?'호위 성공':'호위 실패')+'</h2><p class="desc">'+battle.summary+'</p><div class="castsSummary">'+breakdown+'</div>'+
-    '<div><div class="line">출전 조건<strong>'+weapons[choice][2]+' · '+orders[tactic]+'</strong></div><div class="line">'+student.name+'의 총 피해량<strong>'+d.damage+'</strong></div><div class="line">약초사 체력<strong>'+d.hp+' / 50</strong></div><div class="line">전투 시간<strong>'+d.time+'초</strong></div></div>'+
+  const ally=battle.frames[0].find(u=>u.id===(trip?'leon':'herb'));
+  $('#report').innerHTML='<h2>'+icon('flag')+(trip?d.win?'방 돌파':'탐험 실패':d.win?'호위 성공':'호위 실패')+'</h2><p class="desc">'+battle.summary+'</p><div class="castsSummary">'+breakdown+'</div>'+
+    '<div><div class="line">출전 조건<strong>'+weapons[choice][2]+' · '+orderLabel(tactic)+'</strong></div><div class="line">'+student.name+'의 총 피해량<strong>'+d.damage+'</strong></div><div class="line">'+(trip?'학생':'약초사')+' 체력<strong>'+d.hp+' / '+ally.maxHp+'</strong></div><div class="line">전투 시간<strong>'+d.time+'초</strong></div></div>'+
     '<div class="actions"><button class="secondary" id="replay">다시 보기</button><button class="secondary" id="change">스킬·전술 변경</button></div><button class="primary" id="new">새 훈련 시작</button>';
-  if(!d.win&&!replayOnly){
+  const m=battle.metrics;
+  if(m)$('#report .desc').insertAdjacentHTML('afterend','<div class="combatStats"><span>이동 '+m.distance+'</span><span>진흙 '+m.mudTicks/10+'초</span><span>사선 차단 '+m.blockedTicks/10+'초</span><span>엄폐 방어 '+m.coverBlocked+'</span>'+(gain?'<b>'+subjectName(choice)+' +'+gain+'</b>':'')+'</div>');
+  if(!d.win&&!replayOnly&&!trip){
     const end=battle.frames.at(-1);
     const hint=!d.hp?'약초사가 쓰러졌습니다. 후위 엄호와 전위 출발을 함께 시험해 보세요.':!end[0].hp?'학생이 쓰러졌습니다. 방패나 후위 배치로 버텨 보세요.':'시간을 초과했습니다. 주특기 무기와 전열 집중을 시험해 보세요.';
     $('#report .desc').textContent=hint;
@@ -242,6 +293,9 @@ function finish(){
   if(replayOnly){
     $('#new').textContent='실습 준비로 돌아가기';$('#new').onclick=reset;
     $('#change').hidden=true;
+  }else if(trip){
+    $('#new').textContent=school.year.trip.status==='active'?'다음 방 선택':'원정 결과';
+    $('#change').hidden=true;
   }else if(d.win&&Year.exam(school.year)){
     const nextId=school.ids.find(i=>!school.year.people[i].exams[Year.quarter(school.year)]?.win);
     $('#new').textContent=nextId===undefined?'분기 결산으로':enrolled(nextId).name+' 실습으로';
@@ -250,7 +304,7 @@ function finish(){
   $('#replay').onclick=()=>{tick=0;paused=false;playback();$('.picture').scrollIntoView({block:'nearest'})};
 }
 
-// Pixel-art battlefield. All positions use the simulation's 480 × 270 coordinates.
+// The new arenas and archived 480 × 270 battles use their own logical bounds.
 const ctx=$('canvas').getContext('2d');
 ctx.scale(2,2);
 ctx.imageSmoothingEnabled=false;
@@ -273,7 +327,7 @@ function label(text,x,y,color,size=9){
   ctx.strokeText(text,2*x,2*y);ctx.fillStyle=color;ctx.fillText(text,2*x,2*y);ctx.restore();
 }
 const actorRows=['sword','spear','bow','vet','herb','g1','g2','g3'];
-function actor(c,u,weapon,dir,pose,flash){
+function actor(c,u,weapon,dir,pose,flash,time=0){
   const row=actorRows.indexOf(u.id==='leon'?weapon:u.id);
   c.save();
   c.translate(Math.round(u.x),Math.round(u.y));
@@ -285,6 +339,9 @@ function actor(c,u,weapon,dir,pose,flash){
   if(hero){
     c.scale(.5,.5);
     StudentArt.draw(c,student,weapon,pose,settings.effects);
+  }else if(u.id.startsWith('g')&&playOptions?.expedition&&c===ctx){
+    const trip=playOptions.expedition;
+    ArenaArt.monster(c,trip.monsters[Number(u.id.slice(1))-1],pose,time,trip.boss&&u.id==='g1');
   }else if(u.id==='vet'&&playOptions?.escort){
     c.scale(.5,.5);StudentArt.draw(c,playOptions.escort,playOptions.escortWeapon||'spear',pose,settings.effects);
   }else c.drawImage(sprites.actors,pose*80,row*48,80,48,-40,-48,80,48);
@@ -292,6 +349,7 @@ function actor(c,u,weapon,dir,pose,flash){
 }
 function field(time){
   const mission=playOptions?.mission||'canal';
+  if(layout)return ArenaArt.draw(ctx,layout,mission,time);
   ctx.drawImage(sprites.canal,0,0);
   if(mission!=='canal'){seasonField(ctx,mission,time);return}
   // Falling water, drifting fireflies, embers.
@@ -315,30 +373,32 @@ function scene(time,frame,idx){
   const events=battle?.events.filter(e=>e.tick>tick-7&&e.tick<tick+6)||[];
   const attack=battle&&Attack.active(choice,tick,events,battle.casts,skillById);
   // Offset the origin to keep the entire fight on the stone path.
-  ctx.save();ctx.translate(0,-24);
+  ctx.save();if(!layout)ctx.translate(0,-24);
   const get=id=>frame.find(v=>v.id===id);
   const prev=battle?.frames[Math.max(idx-1,0)]||frame;
   const units=frame.filter(u=>u.hp).sort((a,b)=>a.y-b.y);
   for(const u of units){
     const {x,y,id}=u;
     const hero=id==='leon',foe=id.startsWith('g');
-    const atk=hero?attack?.event:events.find(e=>e.from===id&&!e.skill&&Math.abs(e.tick-tick)<2);
+    const atk=hero?attack?.event:events.find(e=>e.from===id&&!e.skill&&!e.heal&&Math.abs(e.tick-tick)<2);
     const hit=events.findLast(e=>e.to===id&&e.damage>0&&tick>=e.tick&&tick-e.tick<1.8);
     const old=prev.find(v=>v.id===id);
     const walking=Math.abs(x-old.x)+Math.abs(y-old.y)>.2;
-    const dir=atk&&atk.from!==atk.to?(get(atk.to).x<x?-1:1):Math.abs(x-old.x)>.4?Math.sign(x-old.x):foe?-1:1;
+    const nearest=units.filter(v=>v.id.startsWith('g')!==foe).sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y))[0];
+    const facing=nearest?Math.sign(nearest.x-x):0;
+    const dir=atk&&atk.from!==atk.to?(get(atk.to).x<x?-1:1):Math.abs(x-old.x)>.4?Math.sign(x-old.x):facing||(foe?-1:1);
     const pose=hero&&attack?attack.pose:atk?(tick<atk.tick?6:7):walking?2+Math.floor(time/102)%4:Math.floor((time+id.charCodeAt(0)*60)/310)%2;
     const recoil=hit?Attack.recoil((tick-hit.tick)*100)*Math.sign(x-get(hit.from).x):0;
     ctx.save();
     ctx.translate(Math.round(4*recoil),-Math.round(Math.abs(recoil)));
-    actor(ctx,u,choice,dir,pose,hit&&tick-hit.tick<.85);
+    actor(ctx,u,choice,dir,pose,hit&&tick-hit.tick<.85,time);
     ctx.restore();
     const color=foe?'#ff635e':hero?'#ffda68':'#5ce3b0';
     const width=hero?36:30;
     rect(x-width/2-1,y+2,width+2,5,'#101022');
     rect(x-width/2,y+3,width*u.hp/u.maxHp,2.5,color);
     if(u.shield) rect(x-width/2,y+1,Math.min(width,u.shield),2,'#72cfff');
-    if(u.status)label(u.status,x,y-44,'#a8f7ff',8);
+    if(u.status)label(u.status,x,y-(playOptions?.expedition?.boss&&id==='g1'?69:45),'#a8f7ff',8);
     if(!battle||hero) label(names[id],x,y+17,hero?'#ffe099':'#fff');
     if(hero){
       const ty=y-55+Math.round(Math.sin(time/210)*2);
@@ -363,10 +423,11 @@ function scene(time,frame,idx){
     Effects.draw(ctx,skill,get(cast.from),support?targets[0]:get(cast.to),age,targets);
   }
   for(const e of events){
-    if(e.skill||e.tick-tick>3)continue;
+    if(e.skill||e.heal||e.tick-tick>3)continue;
     const a=get(e.from),b=get(e.to),p=tick-e.tick;
     const color=e.from.startsWith('g')?'#ff8359':'#ffdf80';
-    const shot=e.from==='g2'||(e.from==='leon'&&choice==='bow');
+    const trip=playOptions?.expedition;
+    const shot=(trip?e.from==='vet'?trip.veteran!=='guard':['bat','shaman'].includes(trip.monsters[Number(e.from[1])-1]):e.from==='g2')||(e.from==='leon'&&choice==='bow');
     ctx.save();
     ctx.translate(a.x,a.y-19);
     ctx.rotate(Math.atan2(b.y-a.y,b.x-a.x));
@@ -437,9 +498,9 @@ function loop(now){
       $('#seek').value=idx;
       const ev=battle.events.findLast(e=>e.tick<=idx);
       const hits=ev?battle.events.filter(e=>e.tick===ev.tick).map(e=>e.text.replaceAll('레온',student.name)).join('　·　'):'';
-      $('#event').textContent=ev?(ev.tick/10).toFixed(1)+'초　'+hits:'호위 실습이 시작되었습니다.';
+      $('#event').textContent=ev?(ev.tick/10).toFixed(1)+'초　'+hits:'전투가 시작되었습니다.';
       if(ev&&ev.tick>lastIndex&&!paused)tone(ev.from==='leon'?300:120,.06);
-      if(!ended)$('#health').innerHTML=frame.map(u=>'<div class="line">'+names[u.id]+' <small>'+(u.status||'')+'</small><strong>'+(u.shield?'◈ '+u.shield+'　':'')+u.hp+' / '+u.maxHp+'</strong></div>').join('');
+      if(!ended)$('#health').innerHTML=frame.map(u=>'<div class="line">'+names[u.id]+' <small>'+(u.status||'')+'</small><strong>'+(u.shield?'◈ '+u.shield+'　':'')+u.hp+' / '+u.maxHp+'</strong><progress class="'+(u.id[0]==='g'?'enemy':'')+'" max="'+u.maxHp+'" value="'+u.hp+'"></progress></div>').join('');
       if(idx===battle.frames.length-1)finish();
     }
     lastIndex=battle?idx:-1;
