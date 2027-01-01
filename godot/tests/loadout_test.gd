@@ -49,7 +49,7 @@ func test_equipping():
 		check(Loadout.compatible(Loadout.suggested(p,school.skills),school.skills,key),"recommended set "+key)
 	var path="user://loadout_test_%d.save"%OS.get_process_id()
 	var copy=School.new()
-	check(school.save_game(path) and copy.resume(path) and copy.g==school.g,"v10 save round trip")
+	check(school.save_game(path) and copy.resume(path) and copy.g==school.g,"current save round trip")
 	var legacy=school.g.duplicate(true)
 	legacy.version=9
 	legacy.alumni=[{"p":legacy.group[0].duplicate(true)}]
@@ -62,7 +62,7 @@ func test_equipping():
 	var file=FileAccess.open(path,FileAccess.WRITE)
 	file.store_var(legacy)
 	file.close()
-	check(copy.resume(path) and copy.g.version==10,"migrate previous save")
+	check(copy.resume(path) and copy.g.version==11,"migrate previous save")
 	for old in [copy.g.group[0],copy.g.alumni[0].p,copy.g.trip.mentor,copy.g.offers[0].mentor]:
 		check(copy.active_ids(old)==["jab","cleave","chain"] and old.passive in Loadout.TRAITS,"legacy priority retained")
 	DirAccess.remove_absolute(path)
@@ -152,8 +152,31 @@ func test_passives():
 	timing._cast(timing.units[0],timing._active[0])
 	check(timing.units[0].triggers==0,"expired combo")
 
+func test_prepared_combo():
+	var sim=duel("tempo",["jab","cleave"])
+	var u=sim.units[0]
+	var t=sim._active[0]
+	var paid=0
+	for id in ["jab","cleave"]:
+		var skill=school.skills[id]
+		var start=sim.tick
+		sim._combat(u,sim._active)
+		check(u.preparing.get("skill",{}).get("id")==id,"prepare "+id)
+		check(u.cast_counts[id]==0 and u.energy==u.max_energy-paid,"no premature credit")
+		for elapsed in skill.modules.timing.windup:
+			sim.tick+=1
+			sim._release(u)
+		paid+=skill.modules.cost
+		check(u.energy==u.max_energy-paid and u.cast_counts[id]==1,"pay once "+id)
+		check(u.preparing.is_empty() and u.recover_until==sim.tick+skill.modules.timing.recovery,"recovery "+id)
+		check(sim.events.any(func(e):return e.skill==id and e.tick==start+skill.modules.timing.windup),"impact "+id)
+		sim.tick=u.next_skill
+	check(u.triggers==1 and u.feats.multi==2 and u.feats.hits==2,"prepared attacks credit once per activation")
+	check(t.hp<500 and u.feats.damage==u.damage_done,"actual harm")
+
 func _initialize():
 	test_equipping()
 	test_passives()
+	test_prepared_combo()
 	print("Loadout checks ",checks,", failures ",failures)
 	quit(1 if failures else 0)

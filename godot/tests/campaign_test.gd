@@ -29,6 +29,8 @@ func fight():
 		sim.step()
 	battles+=1
 	school.resolve_battle(sim.success,sim.units)
+	for p in school.g.group:
+		if p.research.get("stage")=="spark": school.start_research(p,"self")
 
 func _initialize():
 	school.new_game(1007)
@@ -62,6 +64,12 @@ func _initialize():
 	if not checkpoint(): return
 	school.g.selected=[0,9,18]
 	if not check(school.enroll() and school.depart(0,[0]) and school.party()[1].id==school.g.alumni[0].p.id,"graduate didn't return as a veteran"): return
+	var mentor=school.g.alumni[0].p
+	if not check(mentor.ultimate and school.party()[1].ultimate==mentor.ultimate,"returning mentor lost the ultimate"): return
+	var count=mentor.chronicle.totals.battles
+	fight()
+	if not check(mentor.chronicle.totals.battles==count+1,"credit combat to returning graduate"): return
+	if not checkpoint(): return
 	DirAccess.remove_absolute(path)
 	print("Campaign OK. Two cohorts, ",battles," battles, ",decisions," decisions. Graduate joined third intake.")
 	quit()

@@ -3,6 +3,7 @@ extends "res://field.gd"
 func _ready():
 	Engine.max_fps=60
 	init_ui()
+	init_editor()
 	queue_redraw()
 
 func _process(dt):
@@ -25,11 +26,16 @@ func _process(dt):
 
 func _draw():
 	buttons.clear()
+	if mode not in ["research","records","naming"]: past_member={}
 	match mode:
 		"title","settings","confirm","start": title()
 		"recruit": recruitment()
 		"office": office()
 		"skills": catalogue()
+		"module":
+			catalogue()
+			module_detail()
+		"research","records","naming": workshop()
 		"guild": guild()
 		"buildings": admin()
 		"archive","alumnus": archive()
@@ -44,6 +50,11 @@ func _draw():
 		center(195,111,1050,notice,18,GOLD)
 
 func _input(event):
+	if mode=="naming" and event is InputEventKey:
+		if event.keycode==KEY_ESCAPE and event.pressed:
+			cancel_name()
+			get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if mode=="battle":
 			if event.keycode==KEY_SPACE: paused=not paused
@@ -53,6 +64,8 @@ func _input(event):
 				"confirm","settings": go("title")
 				"guild","buildings","archive","skills": home()
 				"alumnus": mode="archive"
+				"module": mode="skills"
+				"research","records": finish_view()
 				"battle": paused=not paused
 		return
 	if not event is InputEventMouse: return

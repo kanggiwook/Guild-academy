@@ -28,9 +28,10 @@ var paused = false
 var positions = {}
 var mission = ""
 var allies = []
-var casting = {}
+var vfx = preload("res://vfx.gd").new()
+var visuals = {}
+var last_follow = -1
 var is_exam = false
-var impact = 0.0
 var next_event = 0
 
 func guild():
@@ -121,6 +122,9 @@ func take_frame():
 	var units={}
 	for u in battle.units:
 		units[u.id]={"pos":u.pos,"hp":u.hp,"dir":u.facing.x,"intent":u.intent,"status":u.status,"shield":u.shield,"target":u.target}
+		if u.side==0:
+			for key in ["energy","max_energy","mana","max_mana","ultimate_casts"]:
+				units[u.id][key]=u.get(key,0)
 	var packs=[]
 	for pack in battle.packs:
 		packs.append({"state":pack.state,"pos":pack.center,"dest":pack.destination})
@@ -134,16 +138,13 @@ func start_battle():
 	battle.setup.callv(setup)
 	frames=[]
 	allies=[]
-	casting={}
 	for u in battle.units:
-		casting[u.id]=[]
 		if u.side==0: allies.append(u)
 	take_frame()
 	while not battle.finished:
 		battle.step()
 		take_frame()
-	for e in battle.events:
-		if e.from in casting and e.kind!="passive" and e.skill!="trait": casting[e.from].append(e)
+	vfx.configure(battle.events,battle.units,frames,s.skills)
 	clipper=Control.new()
 	clipper.show_behind_parent=true
 	clipper.clip_contents=true
@@ -183,7 +184,8 @@ func viewport_cam():
 	cam=cam.clamp(half,Vector2(2400,1600)-half)
 	arena.scale=Vector2.ONE*ZOOMS[zoom_index]
 	arena.position=(VIEW.size/2.0-cam*arena.scale).round()
-	if impact>0 and shake: arena.position+=Vector2(sin(clock*98),cos(clock*76))*impact
+	if shake and visuals.kick>0:
+		arena.position+=(Vector2(sin(playtime*9.8),cos(playtime*7.6))*visuals.kick).round()
 
 func update_field(dt):
 	if not paused: playtime+=dt*10*speed
@@ -210,13 +212,13 @@ func update_field(dt):
 				n+=1
 	if follow>=0: focal=frame.packs[follow].pos
 	elif follow==-1 and n: focal/=n
-	if follow!=-2 and n:
-		cam=cam.lerp(focal,1.0 if dt==0 else 1-exp(-dt*6*sqrt(speed)))
-	impact=maxf(0.0,impact-dt*28)
+	if follow!=-2 and n and (not paused or dt==0 or last_follow!=follow):
+		cam=cam.lerp(focal,1.0 if dt==0 or paused else 1-exp(-dt*6*sqrt(speed)))
+	last_follow=follow
+	visuals=vfx.sample(playtime,Rect2(cam-VIEW.size/(2*ZOOMS[zoom_index]),VIEW.size/ZOOMS[zoom_index]))
 	while next_event<battle.events.size() and battle.events[next_event].tick<=playtime:
 		var e=battle.events[next_event]
 		if e.amount>=18 and positions.has(e.to) and positions[e.to].distance_to(cam)<380:
-			impact=3.5
 			if e.skill: chime(192+e.amount)
 		next_event+=1
 	viewport_cam()
@@ -230,78 +232,125 @@ func world_text(pos,txt,c,size):
 func paint_units():
 	var units=battle.units.duplicate()
 	units.sort_custom(func(a,b): return positions[a.id].y<positions[b.id].y)
+	var view=Rect2(cam-VIEW.size/(2*arena.scale),VIEW.size/arena.scale)
+	var bars=[]
+	vfx.floor_pass(actors,visuals.visible,playtime,positions)
 	for u in units:
 		var v=frame.units[u.id]
 		var pos=positions[u.id]
-		if v.hp<=0:
+		if not view.grow(100).has_point(pos): continue
+		if v.hp<=0 and not visuals.flashes.has(u.id):
 			actors.draw_line(pos-Vector2(5,5),pos+Vector2(5,5),Color("938677"),2)
 			actors.draw_line(pos+Vector2(-5,5),pos+Vector2(5,-5),Color("938677"),2)
 			continue
-		if not Rect2(cam-VIEW.size/(2*arena.scale),VIEW.size/arena.scale).grow(100).has_point(pos): continue
 		var prev=frames[maxi(0,mini(int(playtime)-1,battle.tick))].units[u.id]
 		var moving=prev.pos.distance_to(pos)>0.2
 		var col=2+int(playtime*1.15)%4 if moving else int(playtime/4)%2
 		var variant=-1
-		for e in casting[u.id]:
-			if e.tick>playtime+3: break
-			if e.tick<playtime-2.9 or e.kind=="heal": continue
-			var phase=clampi(int(playtime-e.tick+3),0,5)
-			if u.side==0:
-				col=6+phase
-				if u.weapon=="sword":
-					var fx=s.skills[e.skill].fx if s.skills.has(e.skill) else ""
-					variant=0 if fx in ["thrust","rush"] else (1 if fx=="execute" else (2 if fx=="cleave" or not fx else -1))
-			else: col=6+int(phase>=3)
-			break
-		var tint=Color(1.6,1.25,1.15) if v.hp<prev.hp else Color.WHITE
-		var c=(BLUE if u.veteran else MINT) if u.side==0 else (GOLD if u.boss else RED)
 		var flip=v.dir<0
+		var lift=0.0
+		if visuals.poses.has(u.id):
+			var pose=visuals.poses[u.id]
+			col=6+(pose.phase if u.side==0 else int(pose.phase>=3))
+			if u.weapon=="sword": variant=pose.variant
+			if absf(pose.direction)>4: flip=pose.direction<0
+			lift=pose.lift
+		var flash=visuals.flashes.get(u.id,0.0)
+		var tint=Color.WHITE.lerp(Color(2.5,1.9,1.6),flash)
+		if v.hp<=0:
+			tint.a=flash
+			lift=5*(1-flash)
+		var c=(BLUE if u.veteran else MINT) if u.side==0 else (GOLD if u.boss else RED)
 		actors.draw_set_transform(pos,0,Vector2(1,0.32))
 		actors.draw_circle(Vector2.ZERO,19,Color(0,0,0,0.36))
 		actors.draw_arc(Vector2.ZERO,19,0,TAU,24,Color(c,0.85),2.2)
 		actors.draw_set_transform(Vector2.ZERO)
 		if u.side==0:
-			hero(u,pos.x,pos.y,1.2,col,flip,actors,variant,tint)
+			hero(u,pos.x,pos.y-lift,1.2,col,flip,actors,variant,tint)
 		else:
 			var row=SPECIES.find(u.species)+6*int(u.boss)
-			actors.draw_set_transform(pos,0,Vector2(-1 if flip else 1,1))
+			actors.draw_set_transform(pos-Vector2(0,lift),0,Vector2(-1 if flip else 1,1))
 			actors.draw_texture_rect_region(sheet("monsters"),Rect2(-45,-72,104,80),Rect2(col*104,row*80,104,80),tint)
 			actors.draw_set_transform(Vector2.ZERO)
-		var offset=pos-Vector2(22,67 if u.boss or u.side==0 else 51)
+		if v.hp>0: bars.append([u,v,c,pos-Vector2(0,lift)])
+	vfx.front_pass(actors,visuals.visible,playtime,positions)
+	var occupied=[]
+	for bar in bars:
+		occupied.append(Rect2(bar[3]-Vector2(14,38),Vector2(28,36)))
+	for bar in bars:
+		var u=bar[0]
+		var v=bar[1]
+		var c=bar[2]
+		var pos=bar[3]
+		var named=u.side==0 or u.boss
+		var offset=pos-Vector2(22,64 if named else 49)
+		var original=offset
+		var height=25 if named else 9
+		for shift in [0,-25,25,-40,40]:
+			var left=original+Vector2(shift,0)
+			var rect=Rect2(left-Vector2(2,height-7),Vector2(48,height))
+			if not occupied.any(func(used): return used.intersects(rect)):
+				offset=left
+				break
+		occupied.append(Rect2(offset-Vector2(2,height-7),Vector2(48,height)))
+		if original!=offset:
+			actors.draw_line(offset+Vector2(22,7),original+Vector2(22,14),Color(c,.65),1)
 		actors.draw_rect(Rect2(offset-Vector2.ONE,Vector2(46,7)),BG)
 		actors.draw_rect(Rect2(offset,Vector2(44*v.hp/float(u.max_hp),5)),c)
 		if v.shield>0: actors.draw_rect(Rect2(offset,Vector2(mini(44,v.shield),2)),BLUE)
 		if u.side==0 or u.boss: world_text(offset+Vector2(22,-4),u.name,WHITE,12)
-		if v.status: world_text(pos+Vector2(0,17),v.status,GOLD,11)
-	for i in range(maxi(0,next_event-30),mini(battle.events.size(),next_event+12)):
-		var e=battle.events[i]
+		if v.status:
+			var tag=Rect2(pos-Vector2(20,-6),Vector2(40,15))
+			if not occupied.any(func(used): return used.intersects(tag)):
+				world_text(pos+Vector2(0,17),v.status,GOLD,11)
+				occupied.append(tag)
+	paint_combat_text(occupied,view)
+
+# Prefer the space just above the target, then try alternating sides.
+# Every lane is chosen from this frame alone for repeatable playback.
+func _caption_position(pos,width,height,occupied,view,jump):
+	for delta in [0,-1,1,-2,2]:
+		for level in 4:
+			var trial=pos+Vector2(delta*jump,-level*height)
+			var rect=Rect2(trial-Vector2(width*.5,height-4),Vector2(width,height))
+			if view.encloses(rect) and not occupied.any(func(used): return used.intersects(rect)):
+				occupied.append(rect)
+				return trial
+	return pos
+
+func paint_combat_text(occupied,view):
+	for cue in visuals.visible:
+		var e=cue.event
 		var age=playtime-e.tick
-		if age< -2 or age>6 or not positions.has(e.from) or not positions.has(e.to): continue
-		var origin=positions[e.from]-Vector2(0,28)
-		var dest=positions[e.to]-Vector2(0,26)
-		if e.kind=="passive":
-			if age>=0 and (i==0 or battle.events[i-1].tick!=e.tick or battle.events[i-1].get("passive")!=e.passive):
-				world_text(origin+Vector2(0,-82-age*2),"◆ "+Loadout.TRAITS[e.passive].name,MINT,13)
-				actors.draw_arc(dest,17+age*3,-PI,PI,28,Color(MINT,1-age/6.0),1.6)
+		if e.amount and age>=0 and age<5.6:
+			var tint=MINT if e.kind=="heal" else (BLUE if e.kind=="shield" else (RED if cue.player else Color("ffbd86")))
+			var sign_val=abs(e.amount) if e.kind in ["heal","shield"] else -abs(e.amount)
+			var pop=5*maxf(0,1-age*2)
+			var n=cue.lane
+			var pos=cue.target+Vector2(22 if n%2==0 else -22,-33-age*4-15*floori(n*.5))
+			var size=14+int(pop)+int(cue.ultimate)*3
+			pos=_caption_position(pos,36,18,occupied,view,39)
+			world_text(pos,"%+d"%sign_val,Color(tint,clampf((5.6-age)*.6,0,1)),size)
+		if not cue.lead or cue.basic or age<(-cue.windup if cue.ultimate else -.7) or age>4.5:
 			continue
-		var tint=Color(s.skills[e.skill].hue) if e.skill in s.skills else (MINT if e.kind=="heal" else GOLD)
-		if age<0 and origin.distance_to(dest)>90:
-			var point=origin.lerp(dest,1+age/2)
-			actors.draw_line(point,point+point.direction_to(origin)*27,tint,3)
-			actors.draw_circle(point,3,WHITE)
-		if age<0: continue
-		if age<3:
-			var a=origin.angle_to_point(dest)
-			var radius=13+age*6
-			actors.draw_arc(dest,radius,a+1.4,a+4.6,12,Color(tint,1-age/3),3)
-			for j in 6:
-				var ray=Vector2.from_angle(j*TAU/6+e.tick)
-				actors.draw_line(dest+ray*radius*0.45,dest+ray*radius,tint,1.7)
-		if e.amount:
-			var txt=("%+d"%(-e.amount)) if e.kind!="shield" else "+%d"%e.amount
-			world_text(dest+Vector2(16,-9-age*5),txt,Color(tint,clampf(1.5-age/4.0,0,1)),15)
-		if e.skill in s.skills and age<5 and (i==0 or battle.events[i-1].tick!=e.tick or battle.events[i-1].from!=e.from):
-			world_text(origin+Vector2(0,-62-age*2),s.skills[e.skill].name,tint,13)
+		var name_text=cue.name
+		var hue=cue.palette[3]
+		if cue.passive:
+			if not e.get("passive","") in Loadout.TRAITS: continue
+			name_text="◆ "+Loadout.TRAITS[e.passive].name
+			hue=MINT
+		if not name_text: continue
+		if cue.ultimate:
+			name_text="◆ "+name_text+" ◆"
+			hue=Color("ffdf77")
+		var offset=positions[e.from]-Vector2(0,90+maxf(age,0)*2)
+		var width=clampf(name_text.length()*(16 if cue.ultimate else 12),58,174)
+		offset=_caption_position(offset,width,23 if cue.ultimate else 18,occupied,view,minf(width,62))
+		var a=clampf((4.5-age)*.75,0,1)
+		if cue.ultimate:
+			actors.draw_rect(Rect2(offset-Vector2(width*.5+4,17),Vector2(width+8,22)),Color("150e29",.84*a))
+			actors.draw_rect(Rect2(offset-Vector2(width*.5,18),Vector2(width,2)),Color(cue.palette[2],a))
+		world_text(offset,name_text,Color(hue,a),16 if cue.ultimate else 12)
 
 func mini_move():
 	follow=-2
@@ -341,6 +390,9 @@ func hud():
 		var y=332+int(i/3.0)*43
 		btn(x,y,99,37,"%d  %s"%[i+1,PACK_STATES[pack.state]],func(): follow=i,2 if i==follow else (-1 if pack.state=="cleared" else (3 if pack.state=="engage" else 0)),15)
 	label(1091,423,"파티 현황",18,GOLD,-1,0,true)
+	label(1231,426,"기력",14,GOLD)
+	label(1286,426,"마나",14,BLUE)
+	label(1340,426,"궁극기",14,MINT)
 	for i in allies.size():
 		var u=allies[i]
 		var v=frame.units[u.id]
@@ -350,7 +402,10 @@ func hud():
 		label(1163,y+6,u.name,16,BLUE if u.veteran else WHITE)
 		label(1275,y+6,"%d / %d"%[v.hp,u.max_hp],15,MINT if v.hp else RED,114,2)
 		bar(1163,y+33,220,5,v.hp/float(u.max_hp))
-		label(1163,y+43,v.intent+"  "+v.status,14,FAINT,220)
+		bar(1163,y+41,107,3,v.energy/float(maxi(1,v.max_energy)),GOLD)
+		bar(1276,y+41,107,3,v.mana/float(maxi(1,v.max_mana)),BLUE)
+		label(1163,y+47,v.intent+"  "+v.status,14,FAINT,169)
+		label(1335,y+47,("◆ %d"%v.ultimate_casts) if u.ultimate else "—",14,MINT if u.ultimate else EDGE,48,2)
 	btn(24,821,147,56,"재생" if paused else "일시 정지",func(): paused=not paused,2)
 	btn(183,821,89,56,"%d배"%speed,func(): speed=1 if speed==8 else speed*2; prefs_save())
 	btn(289,821,55,56,"-",func(): zoom_index-=1,0 if zoom_index>0 else -1)
@@ -376,12 +431,15 @@ func report():
 		for j in 5: label(columns[j+1],y+27,values[j],18)
 		for j in u.skills.size():
 			var skill=u.skills[j]
-			icon(skill,834+j*106,y+23,38)
-			label(881+j*106,y+29,"×%d"%u.cast_counts[skill.id],16,WHITE)
+			icon(skill,834+j*106,y+(9 if u.ultimate else 23),38)
+			label(881+j*106,y+(15 if u.ultimate else 29),"×%d"%u.cast_counts[skill.id],16,WHITE)
 		var entry=Loadout.TRAITS[u.passive]
 		icon(s.skills[entry.icon],1175,y+23,38)
 		label(1225,y+14,entry.name,17,MINT)
 		label(1225,y+44,"%d회 발동"%u.triggers,15,FAINT)
+		if u.ultimate:
+				icon(u.ultimate,737,y+54,23)
+				label(769,y+54,"궁극기   %s   ×%d"%[u.ultimate.name,u.ultimate_casts],14,GOLD,397)
 	var m=battle.metrics
 	label(36,698,"최초 접촉 %d회     /     적 지원 %d회     /     측면 기동 %d회     /     엄폐 이동 %d회"%[m.contacts,m.supports,m.flanks,m.cover_moves],19,BLUE)
 	var last=not is_exam and g.trip.room==g.trip.rooms.size()-1

@@ -47,7 +47,7 @@ func init_ui():
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	sound = AudioStreamPlayer.new()
 	add_child(sound)
-	has_save = FileAccess.file_exists(S.SAVE_PATH) or FileAccess.file_exists(S.PREVIOUS)
+	has_save = S.has_save_file()
 	var prefs = ConfigFile.new()
 	if prefs.load("user://settings.cfg")==OK:
 		speed=prefs.get_value("play","speed",2)
@@ -171,6 +171,12 @@ func go(where):
 	queue_redraw()
 
 func home():
+	for i in g.group.size():
+		var r=g.group[i].research
+		if r and not r.seen:
+			who=i
+			go("research")
+			return
 	who=clampi(who,0,2)
 	if g.group.is_empty(): go("recruit")
 	elif g.trip: go("route")
@@ -198,7 +204,7 @@ func title():
 			home()
 		else: info("불러올 수 있는 저장 기록이 없습니다"),0 if has_save else -1,21)
 	btn(88,653,353,60,"환경 설정",func(): go("settings"),0,21)
-	label(88,818,"GODOT EDITION     /     v0.10.0",15,FAINT)
+	label(88,818,"GODOT EDITION     /     v0.11.0",15,FAINT)
 	if mode in ["settings","confirm"]:
 		buttons.clear()
 		draw_rect(Rect2(0,0,1440,900),Color(0.02,0.04,0.09,0.79))

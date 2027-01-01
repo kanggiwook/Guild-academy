@@ -25,12 +25,13 @@ static func proc(sim, u:Dictionary, t:Dictionary, detail:String):
 	sim.events.append({"tick":sim.tick,"from":u.id,"to":t.id,"skill":"","kind":"passive","amount":0,
 		"passive":u.passive,"text":u.name+" · "+name+"   "+detail})
 
-static func intercept(sim, attacker:Dictionary, target:Dictionary, amount:int) -> int:
+static func intercept(sim, attacker:Dictionary, target:Dictionary, amount:int, absorbed:Dictionary={}) -> int:
 	for ally in sim._allies:
 		if ally.passive!="guard" or ally==target or ally.hp<=0 or sim.tick<ally.trait_ready: continue
 		if ally.pos.distance_to(target.pos)>155 or not sim.clear_line(ally.pos,target.pos): continue
 		ally.trait_ready=sim.tick+50
 		var blocked=mini(12,amount)
+		absorbed[ally.id]=absorbed.get(ally.id,0)+blocked
 		sim._apply(attacker,"taunt",20,0,ally.id)
 		proc(sim,ally,target,"%s 피해 %d 차단"%[target.name,blocked])
 		return amount-blocked

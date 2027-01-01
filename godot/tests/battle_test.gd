@@ -242,13 +242,24 @@ func _test_skills() -> void:
 		sim._active[1].pos = Vector2(842,520)
 		sim._active[2].pos = Vector2(823,560)
 		caster.skills = [skill]
+		caster.energy = caster.max_energy
+		caster.mana = caster.max_mana
+		caster.last_tick = -1000
 		caster.next_skill = 0
+		var previous_casts: int = caster.cast_counts.get(id,0)
 		_check(sim._cast(caster,primary),"did not cast "+id)
 		_check(not sim._cast(caster,primary),"duplicate cast "+id)
 		_check(not sim.events.is_empty() and sim.events[0].skill==id,"missing event "+id)
 		for i in 60:
 			sim.tick += 1
 			sim._resolve_pending()
+		_check(caster.cast_counts[id]==previous_casts+1,"multi-hit inflated mastery "+id)
+		var changed := false
+		for event in sim.events:
+			if event.amount!=0:
+				changed = true
+			_check(event.cast_id==sim.metrics.casts,"event detached from cast "+id)
+		_check(changed or not caster.effects.is_empty(),"activation without an effect "+id)
 		match id:
 			"chain":
 				_check(sim.events.size()==3 and primary.hp==335,"chain damage")

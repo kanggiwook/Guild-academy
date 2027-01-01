@@ -1,4 +1,4 @@
-extends "res://ui.gd"
+extends "res://workshop.gd"
 
 func school_header(text):
 	header(text,"%s 학기    /    %02d주 · 52주"%[["봄","여름","가을","겨울"][mini(3,int((g.week-1)/13.0))],mini(g.week,52)])
@@ -86,7 +86,8 @@ func office():
 	label(1085,727,entry.name,15,MINT,116)
 	btn(1213,701,163,58,"기술과 특성",func(): go("skills"),3)
 	label(37,818,"최근 소식",16,GOLD)
-	label(37,848,g.log.front(),17,FAINT,740)
+	label(37,848,g.log.front(),17,FAINT,492)
+	btn(548,818,255,60,research_banner(p),func(): go("research"),3,16)
 	btn(815,818,223,60,"기록 보기",func(): archive_tab=1; go("archive"))
 	btn(1055,818,349,60,"분기 실습 출전" if exam else "이번 주 진행    >",func():
 		if exam: go("start_battle")
@@ -173,7 +174,8 @@ func skill_row(p,a,y):
 	var deck=p.decks[p.weapon]
 	var equipped=a.id in deck
 	var valid=a.group in [p.weapon,"magic"]
-	box(469,y,935,87,PANEL,MINT if equipped else EDGE)
+	var hot=hotspot(469,y,750,87,func(): module_id=a.id; mode="module")
+	box(469,y,935,87,TILE if hot else PANEL,GOLD if hot else (MINT if equipped else EDGE))
 	icon(a,486,y+18,49)
 	label(552,y+8,a.name,18,GOLD,174,0,true)
 	var progress=p.xp.get(a.id,0)
@@ -181,7 +183,7 @@ func skill_row(p,a,y):
 	var right=course_name(a.get("school",a.group))+"   ·   "+need+"   ·   "+a.attr+" %d 이상 가속   ·   "%a.bonusAt+("%d / %d"%[progress,a.need])
 	if known:
 		var tag=S.WEAPONS.get(a.element,S.MAGIC.get(a.element,""))
-		right=tag+"    /    재사용 %d초"%a.cd
+		right=tag+"   /   재사용 %d초   /   기술 숙련 %d"%[a.cd,p.chronicle.mastery.get(a.id,0)]
 		if Loadout.supports(a,p.passive): right+="    /    "+Loadout.TRAITS[p.passive].name+" 연계"
 	label(727,y+10,right,14,MINT if known else BLUE,487)
 	paragraph(552,y+37,a.desc,662,15,FAINT,20)
@@ -231,7 +233,7 @@ func catalogue():
 		label(471,312,"관련 기술을 배우면 새 특성이 열립니다. 특성은 무기를 바꿔도 유지됩니다.",16,FAINT)
 	else:
 		items=p.known.filter(func(id): return s.skills[id].group in [p.weapon,"magic"]).map(func(id): return s.skills[id])
-		label(471,312,"현재 무기의 기술과 마법을 자유롭게 조합하세요. 무기마다 따로 저장됩니다.",16,FAINT)
+		label(471,312,"기술을 누르면 발동 조건과 효과를 볼 수 있습니다. 조합은 무기별로 저장됩니다.",16,FAINT)
 		if not items: label(471,400,"아직 배운 기술이 없습니다. 도감에서 집중할 기술을 고르세요.",18,GOLD)
 	for i in count:
 		if page*count+i>=items.size(): break
@@ -288,7 +290,8 @@ func archive():
 		box(376,103,688,694)
 		label(423,147,a.p.name+"  ·  "+S.PATHS.get(a.path,"자유 모험가"),24,GOLD)
 		for i in mini(12,a.history.size()): label(425,210+i*38,a.history[i],17)
-		btn(429,702,579,51,"명부로",func(): mode="archive")
+		btn(429,702,289,51,"개인 전투 기록",func(): past_member=a.p; history_page=0; go("records"),3)
+		btn(732,702,276,51,"명부로",func(): mode="archive")
 
 func incident():
 	var e=g.event
