@@ -1,0 +1,30 @@
+.picture .panEnabled{cursor:grab;touch-action:none;user-select:none}
+.picture .panEnabled:active{cursor:grabbing}
+.picture :is(.heading,#clock,#spellNotice){pointer-events:none}
+#cameraTools{display:flex;align-items:center;gap:6px;padding:9px 15px;background:#101828;border-block:1px solid #364259}
+#cameraTools button,#maneuver{background:#202b43;border:1px solid #394965;color:#d8e3ff;font-size:13px;min-width:34px;min-height:32px;padding:4px 11px}
+#cameraTools button[aria-pressed=true]{color:var(--gold);border-color:#b38950;background:#3a312a}
+#cameraTools button:hover:not(:disabled){border-color:var(--mint)}
+#cameraMode{font-size:13px;color:var(--mint);margin-right:7px}
+#cameraMode:before{content:'';display:inline-block;width:6px;height:6px;background:currentColor;border-radius:50%;margin:0 8px 2px 0}
+#cameraTools small{font-size:12px;color:#a6b8d0;margin-left:5px}
+#cameraTools #zoomOut{margin-left:auto}
+#cameraTools #zoomOut,#cameraTools #zoomIn{font-size:19px;line-height:1;padding:3px}
+#scale{font:600 12px/1.3 sans-serif;min-width:37px;text-align:center}
+.maneuver,#intent{display:flex;align-items:center;justify-content:space-between;gap:9px;font-size:14px;color:#cfdbf3}
+.maneuver{margin-top:5px;font-weight:bold}
+#maneuver{font:inherit;padding:4px 10px;border-radius:6px}
+#intent{background:#10182b;border-left:3px solid #72e0be;color:var(--mint);padding:10px 12px;border-radius:5px}
+#intent small{color:#c4cade}
+#intent b{font-size:13px}
+#doctrine{font-size:12px;color:#bdcbe2}
+#health .line small{color:#acbddb;font-size:12px}
+@media(max-width:1120px){#cameraTools small{display:none}}
+@media(max-width:600px){
+ #cameraMode{display:none}
+ #cameraTools{padding:7px;gap:4px}
+ #cameraTools button{font-size:12px;min-width:29px;padding:4px 9px}
+ #cameraTools button[aria-pressed=true]{font-weight:bold}
+ #cameraTools small{display:none}
+ #scale{min-width:32px}
+}

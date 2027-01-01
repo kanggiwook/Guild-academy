@@ -1,10 +1,11 @@
-// Foot positions in a 600 × 400 logical battlefield. The serializable layout is
+// Foot positions are world coordinates. The serializable layout is
 // separate from the navigation cache, so previews and replays need only a seed.
 const Arena = (() => {
   const distance = (a,b) => Math.hypot(b.x-a.x,b.y-a.y);
   const inside = (p,r,pad=0) => p.x >= r.x-pad && p.x <= r.x+r.w+pad &&
     p.y >= r.y-pad && p.y <= r.y+r.h+pad;
-  function generate(seed,mission='canal',stance='standard',expedition=false) {
+  function generate(seed,mission='canal',stance='standard',expedition=false,wide=false) {
+    if(wide)return battlefield(seed,mission,stance,expedition);
     const layout={seed:seed>>>0,width:600,height:400,blocks:[],mud:[],cover:[],starts:{}};
     const {blocks,mud,cover,starts}=layout;
     let state=layout.seed;
@@ -99,7 +100,187 @@ const Arena = (() => {
     }
     return true;
   }
+  function battlefield(seed,mission,stance,expedition){
+    const width=2400,height=1600,blocks=[],mud=[],cover=[],landmarks=[],starts={};
+    let state=seed>>>0;
+    function int(lo,hi){
+      let z=state=(state+0x6d2b79f5)>>>0;
+      z=Math.imul(z^z>>>15,z|1);
+      z^=z+Math.imul(z^z>>>7,z|61);
+      return lo+Math.floor(((z^z>>>14)>>>0)/4294967296*(hi-lo+1));
+    }
+    const formation=['east','south','ambush','west','north','east','west','ambush'][int(0,7)];
+    for(let j=0;j<3;j++)for(let i=0;i<4;i++){
+      landmarks.push({x:300+i*600+int(-110,110),y:270+530*j+int(-75,75)});
+    }
+    const vertical=formation==='north'||formation==='south';
+    const reverse=formation==='north'||formation==='west';
+    const ambush=formation==='ambush';
+    const across=vertical?width:height, along=vertical?height:width;
+    const lane=int(385,across-385), side=int(0,1)?1:-1;
+    const home=ambush?1200:int(190,310);
+    function spawn(id,depth,offset){
+      const a=reverse?along-depth:depth,b=lane+offset;
+      starts[id]=vertical?{x:b,y:a}:{x:a,y:b};
+    }
+    // Reserve all three starting stances before placing any terrain.
+    spawn('leon',home+(stance==='front'?85:stance==='rear'?-72:0),0);
+    spawn('vet',home+68,-side*96);
+    if(!expedition)spawn('herb',home-70,side*92);
+    if(ambush){
+      spawn('g1',int(250,420),-side*int(80,240));
+      spawn('g2',int(2090,2240),int(-230,230));
+      spawn('g3',int(1700,1900),side*int(240,330));
+    }else{
+      spawn('g1',int(Math.round(along*.60),Math.round(along*.68)),-side*int(140,290));
+      spawn('g2',along-int(125,255),int(-265,265));
+      spawn('g3',home+int(560,810),side*int(210,330));
+    }
+    const reserved=Object.values(starts).filter(p=>p!==starts.leon);
+    reserved.push(vertical?{x:lane,y:reverse?along-home:home}:{x:reverse?along-home:home,y:lane});
+    const overlaps=(a,b,margin)=>a.x<b.x+b.w+margin&&a.x+a.w+margin>b.x&&a.y<b.y+b.h+margin&&a.y+a.h+margin>b.y;
+    // Independent rectangles leave multiple corridors, including around the outer walls.
+    const features=[];
+    function scatter(list,count){
+      const wall=list===blocks;
+      for(let tries=0;list.length<count&&tries<1200;tries++){
+        const upright=int(0,2)===0;
+        const long=wall?int(85,177):int(92,173),short=wall?int(47,81):int(58,103);
+        const w=upright?short:long,h=upright?long:short;
+        const r={x:int(117,width-w-117),y:int(135,height-h-113),w,h};
+        if(features.some(b=>overlaps(r,b,wall?79:12)))continue;
+        if(wall&&(reserved.some(p=>inside(p,r,123))||landmarks.some(p=>inside(p,r,94))))continue;
+        if(!wall&&(reserved.some(p=>inside(p,r,22))||landmarks.some(p=>inside(p,r,65))))continue;
+        list.push(r);features.push(r);
+      }
+    }
+    scatter(blocks,int(34,mission==='ruins'?47:42));
+    scatter(mud,int(10,mission==='canal'?23:16));
+    scatter(cover,int(13,mission==='pass'?26:20));
+    return {seed:seed>>>0,width,height,formation,starts,blocks,mud,cover,landmarks};
+  }
+
+  // Wide arenas use a sparse visibility graph. Only expand corners actually visited
+  // by an A* search. Reuse a route while its moving target stays near the endpoint.
+  function fieldNavigation(map){
+    const {blocks,width,height}=map;
+    const bounded=p=>p.x>=32&&p.x<=width-32&&p.y>=62&&p.y<=height-32;
+    const walkable=p=>bounded(p)&&!blocks.some(b=>inside(p,b,10));
+    function wallDistance(p){
+      let d=Math.min(p.x-32,width-32-p.x,p.y-62,height-32-p.y);
+      for(const b of blocks){
+        const dx=Math.max(b.x-p.x,p.x-b.x-b.w,0);
+        const dy=Math.max(b.y-p.y,p.y-b.y-b.h,0);
+        if(dx<d&&dy<d)d=Math.min(d,Math.sqrt(dx*dx+dy*dy));
+      }
+      return d;
+    }
+    function clear(a,b,pad=0){
+      const left=Math.min(a.x,b.x)-pad, right=Math.max(a.x,b.x)+pad;
+      const top=Math.min(a.y,b.y)-pad, bottom=Math.max(a.y,b.y)+pad;
+      for(const r of blocks){
+        if(r.x>right||r.y>bottom||r.x+r.w<left||r.y+r.h<top)continue;
+        if(crossed(a,b,r,pad))return false;
+      }
+      return true;
+    }
+    const corners=[];
+    for(const b of blocks){
+      for(const x of [b.x-28,b.x+b.w+28])for(const y of [b.y-28,b.y+b.h+28]){
+        corners.push({x,y,index:corners.length});
+      }
+    }
+    function links(a){
+      if(a.links)return a.links;
+      const edges=[];
+      for(const p of corners){
+        if(p===a)continue;
+        const d=distance(a,p);
+        if(d<=590&&clear(a,p,16))edges.push({p,d});
+      }
+      if(a.index!==undefined)a.links=edges;
+      return edges;
+    }
+    function path(a,b){
+      const frontier=[],cost=new Float64Array(corners.length).fill(Infinity);
+      function push(p,parent,g){
+        if(g>=cost[p.index])return;
+        cost[p.index]=g;
+        frontier.push({p,parent,g,f:g+distance(p,b)});
+      }
+      for(const p of corners)if(clear(a,p,10))push(p,null,distance(a,p));
+      while(frontier.length){
+        let i=0;
+        for(let j=1;j<frontier.length;j++)if(frontier[j].f<frontier[i].f)i=j;
+        const current=frontier[i];
+        frontier[i]=frontier.at(-1);frontier.pop();
+        if(current.g>cost[current.p.index])continue;
+        if(clear(current.p,b,10)){
+          const steps=[];
+          for(let n=current;n;n=n.parent)steps.unshift({x:n.p.x,y:n.p.y});
+          return steps;
+        }
+        for(const {p,d} of links(current.p))push(p,current,current.g+d);
+      }
+      return [];
+    }
+    const paths=new WeakMap();
+    function waypoint(a,b){
+      if(clear(a,b,10))return b;
+      let route=paths.get(a);
+      if(!route||distance(route,b)>64||!route.steps.length||!clear(a,route.steps[0],10)){
+        route={x:b.x,y:b.y,steps:path(a,b)};
+        paths.set(a,route);
+      }
+      const steps=route.steps;
+      while(steps.length>1&&clear(a,steps[1],13))steps.shift();
+      if(steps.length===1&&distance(steps[0],a)<5){
+        if(clear(a,b,10))return b;
+        steps.splice(0,1,...path(a,b));
+      }
+      return steps[0]||b;
+    }
+    const steering=new WeakMap();
+    function move(u,destination,amount,units,forced=false){
+      const target=forced?destination:waypoint(u,destination);
+      const d=distance(u,target);
+      if(!Number.isFinite(d)||d<.001)return 0;
+      const angle=Math.atan2(target.y-u.y,target.x-u.x)+(amount<0?Math.PI:0);
+      const sign=steering.get(u)||1;
+      const turns=forced?[0]:[0,.45*sign,-.45*sign,.88*sign,-.88*sign,1.28*sign,1.6*sign,-1.28*sign,-1.6*sign,2*sign,-2*sign];
+      // Probe ahead when passing another fighter to avoid turning back every tick.
+      let remaining=forced?Math.abs(amount):Math.min(d,Math.abs(amount)),moved=0;
+      while(remaining>.001){
+        const step=Math.min(forced?3:14,remaining);
+        let next=null,score=-Infinity,turn=0;
+        for(const delta of turns){
+          const dx=Math.cos(angle+delta),dy=Math.sin(angle+delta);
+          const p={x:u.x+dx*step,y:u.y+dy*step};
+          if(!bounded(p)||!clear(u,p,10))continue;
+          let valid=true,penalty=0;
+          for(const v of units){
+            if(v===u||v.hp<=0)continue;
+            const vx=v.x-p.x,vy=v.y-p.y;
+            if(vx*vx+vy*vy<29*29){valid=false;break}
+            if(vx*vx+vy*vy<50*50&&(vx-15*dx)**2+(vy-15*dy)**2<29*29)penalty+=.94;
+          }
+          if(!valid)continue;
+          const value=Math.cos(delta)-penalty-(sign*delta<0?.11:0);
+          if(value>score){next=p;turn=delta;score=value}
+          if(value===1)break;
+        }
+        if(!next)break;
+        if(turn)steering.set(u,Math.sign(turn));
+        u.x=next.x;u.y=next.y;
+        moved+=step;remaining-=step;
+      }
+      return moved;
+    }
+    return {clear,walkable,wallDistance,move,waypoint,
+      mud:p=>map.mud.some(b=>inside(p,b)),cover:p=>map.cover.some(b=>inside(p,b))};
+  }
   function navigation(layout){
+    if(layout.width>600)return fieldNavigation(layout);
     const clear=(a,b,pad=0)=>!layout.blocks.some(r=>crossed(a,b,r,pad));
     const corners=[];
     for(const r of layout.blocks){

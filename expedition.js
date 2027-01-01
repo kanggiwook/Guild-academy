@@ -109,6 +109,8 @@ const Expedition=(()=>{
   function options(s){
     const t=s.year.trip,n=t.nodes[t.room],v=veterans[t.veteran];
     const o=year.options(s,t.id,t.job.mission);
+    // An interrupted 0.7 fight still has its old arena when resumed.
+    if(t.engaged)o.wide=t.wide===true;
     return {...o,arenaSeed:n.seed,escort:v.person,escortWeapon:v.weapon,assist:0,
       expedition:{monsters:n.monsters,rank:t.job.rank,boss:n.kind==='boss',veteran:t.veteran,
         vitality:t.vitality,vetVitality:t.vetVitality,place:t.job.place,room:n.name}};

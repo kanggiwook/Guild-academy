@@ -33,11 +33,44 @@ const ArenaArt=(()=>{
     c.width=w;c.height=h;
     return c;
   }
-  function painter(c){
-    const box=(x,y,w,h,color)=>{
+  // Thousands of small marks build the large landscape once. A shared pixel
+  // buffer avoids recording one browser canvas command per blade of grass.
+  function raster(c,w,h){
+    const image=c.createImageData(w,h),pixels=new Uint32Array(image.data.buffer),palette=new Map();
+    function rgba(hex){
+      const n=parseInt(hex.slice(1,7),16);
+      const color=((hex.length===9?parseInt(hex.slice(7),16):255)<<24)|
+        ((n&255)<<16)|(n&65280)|(n>>>16);
+      palette.set(hex,color>>>0);
+      return color>>>0;
+    }
+    function box(x,y,width,height,hex){
+      x=Math.round(x);y=Math.round(y);
+      const u=Math.min(w,x+Math.round(width)),v=Math.min(h,y+Math.round(height));
+      x=Math.max(0,x);y=Math.max(0,y);
+      if(x>=u||y>=v)return;
+      const p=palette.get(hex)??rgba(hex),a=p>>>24;
+      if(a===255){
+        for(;y<v;y++){
+          const i=y*w;
+          if(u-x>10)pixels.fill(p,i+x,i+u);
+          else for(let j=i+x;j<i+u;j++)pixels[j]=p;
+        }
+      }else{
+        const rb=p&0xff00ff,g=p&0xff00;
+        for(;y<v;y++)for(let i=y*w+x;i<y*w+u;i++){
+          const base=pixels[i],b=base&0xff00ff,k=base&0xff00;
+          pixels[i]=0xff000000|((b+((rb-b)*a>>8))&0xff00ff)|((k+((g-k)*a>>8))&0xff00);
+        }
+      }
+    }
+    return {box,finish(){c.putImageData(image,0,0)}};
+  }
+  function painter(c,buffer){
+    const box=buffer?.box||((x,y,w,h,color)=>{
       c.fillStyle=color;
       c.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h));
-    };
+    });
     const line=(x,y,u,v,color,width=1)=>{
       const n=Math.ceil(Math.max(Math.abs(u-x),Math.abs(v-y)))||1;
       for(let j=0;j<=n;j++)box(x+(u-x)*j/n,y+(v-y)*j/n,width,width,color);
@@ -62,22 +95,273 @@ const ArenaArt=(()=>{
       }
     };
     function glow(x,y,r,color){
+      if(buffer){
+        for(let i=0;i<6;i++){
+          const d=Math.ceil(r*(6-i)/6);
+          oval(x,y,d,d,color+(i>2?'24':'10'));
+        }
+        return;
+      }
       const g=c.createRadialGradient(x,y,1,x,y,r);
       g.addColorStop(0,color+'8a');g.addColorStop(.5,color+'31');g.addColorStop(1,color+'00');
       box(x-r,y-r,2*r,2*r,g);
     }
     return {box,line,oval,poly,glow};
   }
+  // Paths join twelve open sites. All tall structures are tied to the
+  // collision rectangles, leaving the road and its inlaid waystones walkable.
+  const emblems=[
+    // Tide, oak, hourglass, four winds.
+    [[0,-26,0,26],[-6,-18,0,-26,6,-18],[-23,-1,-17,14,0,22,17,14,23,-1],[-23,-1,-12,4],[23,-1,12,4],[-12,-9,12,-9]],
+    [[0,26,0,-23],[-18,24,0,16,18,24],[-24,-1,-14,-17,0,-25,14,-17,24,-1,15,10,-15,10,-24,-1],[-14,-6,0,6,14,-6]],
+    [[-21,-22,21,-22,-20,23,20,23,-21,-22],[-12,23,0,11,12,23],[-8,-13,8,-13]],
+    [[0,-30,7,-8,29,0,7,8,0,30,-7,8,-29,0,-7,-8,0,-30],[-5,0,0,-6,5,0,0,6,-5,0]],
+    // Vial, antlers, chalice, rising sun.
+    [[-9,-24,9,-24],[6,-24,6,-10,19,9,12,22,-12,22,-19,9,-6,-10,-6,-24],[-15,4,14,4],[-10,12,-4,16,3,12]],
+    [[-22,-22,-22,-4,0,9,22,-4,22,-22],[-10,-15,-10,2],[10,-15,10,2],[-10,6,-5,17,0,23,5,17,10,6],[0,9,0,21]],
+    [[-23,-18,23,-18,13,0,0,10,-13,0,-23,-18],[0,10,0,22],[-14,22,14,22],[-8,-16,0,-4,8,-16]],
+    [[-26,7,26,7],[-16,7,-12,-4,0,-12,12,-4,16,7],[0,-25,0,-17],[-19,-17,-14,-11],[19,-17,14,-11],[-19,14,19,14],[-10,21,10,21]],
+    // Tower, raven, scales, crystal.
+    [[-20,22,-12,15,-12,-5,-19,-11,-19,-23,-10,-23,-10,-15,10,-15,10,-23,19,-23,19,-11,12,-5,12,15,20,22,-20,22],[-4,22,-4,10,0,6,4,10,4,22]],
+    [[0,-4,-13,-16,-27,-18,-22,-3,-7,4,0,22,7,4,22,-3,27,-18,13,-16,0,-4],[-23,6,-12,12],[23,6,12,12]],
+    [[0,-25,0,21],[-12,21,12,21],[-20,-14,20,-14],[-16,-14,-25,6,-7,6,-16,-14],[16,-14,25,6,7,6,16,-14]],
+    [[0,-27,21,-6,0,26,-21,-6,0,-27],[-21,-6,21,-6],[0,-27,-7,-6,0,26,7,-6,0,-27]]
+  ];
+  function region(a,mission,art,kit){
+    const {width:w,height:h}=a;
+    const {box,oval,line,poly}=art;
+    const {rnd,stone,grass,bush,plinth,banner,ripples}=kit;
+    const canal=mission==='canal',pass=mission==='pass',ruins=mission==='ruins',snow=mission==='citadel';
+    const {mark,light}=themes[mission];
+    const rock=colors(themes[mission].rock),leaf=colors(themes[mission].leaf);
+    // Deep shade, meadow, clearing, shoulder, wheel track, wet bank, water.
+    const tones=colors({
+      canal:'1b3437 23433f 315142 43533f 465448 1d3d42 1a5261 287481',
+      pass:'383437 494337 5e523b 64503b 79583e 674538 7e4836 98543b',
+      ruins:'221f37 332b4b 403359 534461 524264 291e40 372452 482e68',
+      citadel:'344461 465d76 5c7791 728ca6 53667c 6889a4 84a3bb 96b5cd'
+    }[mission]);
+    const groundLeaf=pass?colors('372535 55342b 6b4134 8e5433 b58039 dba750'):leaf;
+    const texture=colors(themes[mission].floor);
+    // Two-pixel brush map, made at world scale to avoid seams at camera edges.
+    const stride=Math.ceil(w/2),mask=new Uint8Array(stride*Math.ceil(h/2)).fill(1);
+    const at=(x,y)=>mask[(y>>1)*stride+(x>>1)];
+    function daub(x,y,rx,ry,value){
+      x=Math.round(x*.5);y=Math.round(y*.5);
+      rx=Math.ceil(rx*.5);ry=Math.ceil(ry*.5);
+      for(let i=-ry;i<=ry;i++){
+        if(y+i<0||y+i>=h*.5)continue;
+        const k=(y+i)*stride,span=Math.round(rx*Math.sqrt(1-i*i/(ry*ry)));
+        if(x+span<0||x-span>=stride)continue;
+        mask.fill(value,k+Math.max(0,x-span),k+Math.min(stride,x+span+1));
+      }
+    }
+    for(let i=0;i<w*h/14500;i++){
+      const x=rnd(w),y=rnd(h),value=i%3?2:0;
+      for(let j=0;j<16;j++)daub(x+rnd(148)-74,y+rnd(92)-46,22+rnd(42),14+rnd(28),value);
+    }
+    // Shallow streams, patches of fallen leaves, violet mineral veins or snow.
+    const phase=rnd(900);
+    for(let layer=5;layer<=7;layer++)for(let row=0;row<3;row++)for(let x=0;x<w;x+=4){
+      const y=Math.round(h*(row+.5)/3+145*Math.sin((x+phase)*.006+row)+42*Math.sin(x*.015));
+      const size=(canal?23:12)+Math.round(9*Math.sin(x*.028+row));
+      const radius=size+(7-layer)*8+rnd(4);
+      daub(x,y,10,radius,layer);
+    }
+    const sites=(a.landmarks?.length?a.landmarks:Array.from({length:12},(_,i)=>({
+      x:Math.round(w*(.5+i%4)/4),y:Math.round(h*(.5+Math.floor(i/4))/3)
+    }))).slice().sort((p,q)=>p.y-q.y);
+    const rows=[];
+    for(let i=0;i<sites.length;i+=4)rows.push(sites.slice(i,i+4).sort((p,q)=>p.x-q.x));
+    const links=[],water=canal?mask.slice():null;
+    function trail(start,end){
+      const dx=end.x-start.x,dy=end.y-start.y,n=Math.ceil(Math.hypot(dx,dy)/6);
+      const path=[],bend=rnd(100)-50;
+      for(let i=0;i<=n;i++){
+        const t=i/n,arc=Math.sin(t*Math.PI)*bend+Math.sin(t*Math.PI*2)*23;
+        const x=Math.round(start.x+t*dx-arc*dy/n/6);
+        const y=Math.round(start.y+t*dy+arc*dx/n/6);
+        path.push({x,y,water:water?.[(y>>1)*stride+(x>>1)]>=6});
+        daub(x,y,42+rnd(11),34+rnd(10),3);
+      }
+      links.push(path);
+    }
+    for(const [j,row] of rows.entries())for(const [i,p] of row.entries()){
+      if(!i)trail({x:0,y:p.y+46},p);
+      if(!j)trail({x:p.x-54,y:0},p);
+      trail(p,row[i+1]||{x:w,y:p.y-43});
+      trail(p,rows[j+1]?.[i]||{x:p.x+38,y:h});
+    }
+    for(const path of links)for(const p of path)daub(p.x,p.y,33+rnd(6),25+rnd(6),4);
+    // Preserve the water underneath the plank decks and beside the abutments.
+    if(water)for(let i=0;i<mask.length;i++)if(water[i]>=6)mask[i]=water[i];
+    for(let y=0,i=0;y<h;y+=2){
+      for(let x=0;x<w;){
+        const level=mask[i++],start=x;
+        x+=2;
+        while(x<w&&mask[i]===level){x+=2;i++}
+        box(start,y,x-start,2,tones[level]);
+      }
+    }
+    // Cut paving in the old temple and castle. In the countryside individual
+    // reclaimed slabs follow the road with a strip of grass between the ruts.
+    for(let y=4;y<h;y+=14){
+      for(let x=4;x<w;){
+        const length=20+rnd(26),u=x+Math.floor(length/2),v=y+7;
+        const k=at(u,v);
+        if((ruins||snow)&&k<5){
+          box(x,y,length-1,13,texture[1+rnd(4)]+'a6');
+          box(x,y,length-1,1,rock[4]+'55');box(x,y+13,length,1,rock[0]+'77');
+          box(x-1,y,1,13,rock[0]+'72');
+          if(!rnd(5)){
+            line(u,y,u-3,y+5,rock[0]+'97');line(u-3,y+5,u+3,y+9,rock[0]+'97');
+            box(u-3,y+6,2,1,rock[4]);
+          }
+        }else if(k===4&&!pass&&!rnd(2)){
+          const d=9+rnd(18),o=3+rnd(7);
+          box(x,v,d,o,'#17283199');box(x+1,v-1,d-2,o,'#555e57');
+          box(x+4,v-2,d-8,1,'#78806b');
+        }
+        x+=length;
+      }
+    }
+    for(let i=0;i<w*h/225;i++){
+      const x=rnd(w),y=rnd(h),tone=at(x,y);
+      if(canal&&tone>=6){
+        box(x,y,2+rnd(13),1,rnd(2)?'#3faab0b8':'#135261bc');
+        if(!rnd(8))ripples.push([x,y]);
+        if(!rnd(20)){
+          oval(x,y,6,3,'#113c3c');oval(x-1,y-1,5,2,'#477e49');box(x-4,y-2,4,1,'#99b35b');
+          if(!rnd(2)){box(x+1,y-3,4,2,'#ffc6a6');box(x+2,y-4,2,2,'#fff4dc')}
+        }
+      }else{
+        const shade=rnd(2)?'#1b142531':'#fff1b61d';
+        for(let j=0;j<3;j++)box(x+rnd(8),y+rnd(5),1+rnd(6),1+rnd(2),shade);
+        if(!rnd(15)){
+          oval(x+1,y+1,4,2,rock[0]+'aa');box(x-3,y-1,6,2,rock[3]);box(x-2,y-2,3,1,rock[4]);
+        }
+      }
+    }
+    // Small clusters stop long walks from reading as a repeated tile.
+    for(let i=0;i<w*h/1750;i++){
+      const x=rnd(w),y=rnd(h),k=at(x,y);
+      if(k===4||(canal&&k>=6))continue;
+      const wet=canal&&k===5;
+      if(!rnd(4)||wet)grass(x,y,groundLeaf,wet?10:4);
+      for(let j=0;j<18;j++){
+        const u=x+rnd(34)-17,v=y+rnd(21)-10;
+        box(u,v,1+rnd(6),1+rnd(2),groundLeaf[2+rnd(3)]+'84');
+        if(pass&&rnd(3)===0)box(u+1,v-1,3,1,leaf[3+rnd(3)]+'bb');
+        if(j<3&&!rnd(5))box(u,v-1,2+rnd(2),2,rnd(2)?mark:leaf[5]);
+      }
+    }
+    for(const path of links){
+      for(let i=0;i<path.length;i++){
+        const p=path[i],next=path[i+1]||p;
+        const vx=next.x-p.x,vy=next.y-p.y;
+        if(pass){
+          for(const side of [-2,2])line(p.x-vy*side,p.y+vx*side,next.x-vy*side,next.y+vx*side,'#44302865',2);
+        }else if(ruins||snow){
+          for(const side of [-3,3]){
+            const x=p.x-vy*side,y=p.y+vx*side;
+            box(x,y,3,2,mark+'92');
+            if(i%10===4)box(x-1,y-1,5,4,mark+'45');
+          }
+        }else if(p.water||next.water||path[i-1]?.water){
+          const horizontal=Math.abs(path[0].x-path.at(-1).x)>Math.abs(path[0].y-path.at(-1).y);
+          const dx=horizontal?1:0,dy=1-dx;
+          const x=p.x-3*dx-27*dy,y=p.y-3*dy-24*dx;
+          box(x,y,8*dx+55*dy,49*dx+8*dy,'#302537');
+          box(x+1,y+1,6*dx+53*dy,47*dx+6*dy,i%3?'#815738':'#8c6243');
+          box(x+1,y+1,dx+53*dy,47*dx+dy,'#bd8957');
+          box(x+2+dy*4,y+2+dx*4,2,2,'#3e2933');box(x+2+dy*46,y+2+dx*40,2,2,'#3e2933');
+          if(i%5===1)for(const offset of [0,48]){
+            const u=x+offset*dy,v=y+offset*dx;
+            box(u,v-5,6,8,rock[0]);box(u+1,v-3,4,5,'#765135');
+            box(u,v-5,6,2,'#d39d65');
+          }
+        }
+      }
+    }
+    // Water glints are drawn after the static surface. Keep them off bridges,
+    // raised structures, the plaza stones and field-effect patches.
+    const rectangles=[...(a.blocks||[]),...(a.cover||[]),...(a.mud||[])];
+    for(let i=ripples.length-1;i>=0;i--){
+      const [x,y]=ripples[i];
+      if(sites.some(p=>Math.hypot(x-p.x,y-p.y)<85)||
+        rectangles.some(r=>x>=r.x-8&&y>=r.y-8&&x<r.x+r.w+8&&y<r.y+r.h+8)||
+        links.some(path=>path.some(p=>Math.abs(p.x-x)<35&&Math.abs(p.y-y)<32)))ripples.splice(i,1);
+    }
+    // Bronze and enamel floor mosaics. A unique motif identifies each plaza.
+    const shift=rnd(emblems.length);
+    for(const [i,p] of rows.flat().entries()){
+      const {x,y}=p;
+      const radius=68+rnd(14),rY=Math.round(radius*.72);
+      oval(x,y+2,radius+3,rY+2,rock[0]+'8a');
+      oval(x,y,radius+2,rY+1,rock[3]);
+      oval(x,y,radius,rY,rock[1]);
+      for(let k=0;k<24;k++){
+        const corner=(a,r)=>[x+Math.round(r*Math.cos(a)),y+Math.round(r*Math.sin(a)*.72)];
+        const a=k*Math.PI/12,b=a+.24;
+        poly(rock[2+rnd(2)],...corner(a,radius-2),...corner(b,radius-2),...corner(b,radius-14),...corner(a,radius-14));
+        line(...corner(a,radius-2),...corner(b,radius-2),rock[4]);
+        if(!(k%3)){
+          const [mx,my]=corner(a+.12,radius-8);
+          oval(mx,my,4,3,rock[0]);box(mx-2,my-1,5,3,mark);
+          box(mx-1,my-1,2,1,light);
+        }
+      }
+      oval(x,y,radius-16,rY-11,mark+'98');
+      oval(x,y,radius-18,rY-12,texture[2]);
+      for(let j=0;j<120;j++)box(x-31+rnd(63),y-24+rnd(48),1+rnd(4),1,'#10092631');
+      for(const [r,tone] of [[43,mark+'98'],[39,mark+'70'],[36,rock[0]+'77']]){
+        for(let j=0;j<280;j++)box(x+Math.sin(j*.023)*r,y+Math.cos(j*.023)*r*.76,1,1,tone);
+      }
+      for(const path of emblems[(i+shift)%emblems.length]){
+        for(let j=2;j<path.length;j+=2){
+          line(x+path[j-2]-1,y+path[j-1]*.82,x+path[j]-1,y+path[j+1]*.82,rock[0]+'dd',3);
+          line(x+path[j-2]-1,y+path[j-1]*.82-1,x+path[j]-1,y+path[j+1]*.82-1,mark,2);
+        }
+      }
+      for(let j=0;j<10;j++){
+        const angle=rnd(628)*.01;
+        grass(x+Math.cos(angle)*radius,y+Math.sin(angle)*rY,groundLeaf,5);
+      }
+    }
+    // Border foliage, aqueducts and battlements end at the collision bounds.
+    for(let y=0;y<h;y+=26)for(const x of [0,w-18])stone(x,y,18,26);
+    for(let x=0;x<w;x+=36){
+      for(const y of [8,22,36,h-25,h-11])stone(x-(y%4)*7,y,36,14);
+      if(!rnd(2))bush(x,h-5,18+rnd(14));
+    }
+    box(0,0,w,9,rock[1]);
+    for(let i=0;i<16;i++)box(0,50+i,w,1,'#15102424');
+    for(let x=45;x<w;x+=110){
+      plinth(x,54,42,26,true);
+      if(canal||pass)bush(x+55,18,28);
+      else banner(x+49,7);
+    }
+    for(const x of [0,w])for(let y=0;y<h;y+=26)bush(x,y,12+rnd(13));
+  }
   function build(a,mission){
-    const bg=surface(600,400),c=bg.getContext('2d');
-    const {box,line,oval,poly,glow}=painter(c);
+    const large=a.width>600||a.height>400;
+    const bg=surface(a.width||600,a.height||400),c=bg.getContext('2d');
+    const buffer=large?raster(c,bg.width,bg.height):null;
+    const art=painter(c,buffer);
+    const {box,line,oval,poly,glow}=art;
     const theme=themes[mission],floor=colors(theme.floor),s=colors(theme.rock);
     const leaf=colors(theme.leaf),sky=colors(theme.sky),{mark,light}=theme;
     const canal=mission==='canal',ruins=mission==='ruins',pass=mission==='pass',snow=mission==='citadel';
     let seed=(a.seed^0x253d84a7)>>>0;
     const rnd=n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(seed/4294967296*n)};
-    const flames=[],flowers=[];
+    const flames=[],flowers=[],ripples=[],falls=[];
     function stone(x,y,w,h){
+      if(large&&w>43){
+        const cut=19+rnd(10);
+        stone(x,y,cut,h);
+        stone(x+cut,y,w-cut,h);
+        return;
+      }
       box(x,y,w,h,s[0]);box(x+1,y+1,w-2,h-3,s[1]);
       const tone=s[2+rnd(2)];
       box(x+1,y+1,w-3,h-5,tone);
@@ -144,6 +428,116 @@ const ArenaArt=(()=>{
         flames.push([x,y-h-6]);
       }
     }
+    function fort(x,y,w,h){
+      const left=x+9,right=x+w-9,end=y+h-3;
+      const cx=x+Math.floor(w/2),cy=y+Math.floor(h/2);
+      const style=rnd(4);
+      // A dark foot and capstones keep the collision boundary legible even
+      // when foliage or a roof overlaps the top course of masonry.
+      box(x+1,y+h-4,w-2,4,s[0]);
+      box(x+4,y+h-5,w-8,2,s[2]);
+      for(const q of [left,right]){
+        plinth(q,end,25,14,false);
+        if(h>70)for(let j=end-46;j>=y+24;j-=51)plinth(q,j,21,13,false);
+        if(w>72&&style!==3)plinth(q,y+28,25,15,true);
+      }
+      function tree(u,v,r){
+        oval(u+5,v-1,r,7,'#100f2588');
+        box(u-6,v-23,13,23,'#301c25');box(u-3,v-26,7,23,'#664034');
+        line(u-1,v-24,u+2,v-5,'#b27446',2);
+        line(u,v-8,u-14,v-22,'#3f2929',4);line(u+3,v-12,u+13,v-24,'#48292c',3);
+        for(const side of [-1,1])bush(u+Math.round(r*.5)*side,v-21,Math.ceil(r*.66));
+        bush(u,v-30,r);
+      }
+      function shrine(u,v){
+        const size=16;
+        for(const [r,tone] of [[size+3,s[0]],[size+2,s[4]],[size,s[2]],[size-3,s[0]]])
+          oval(u,v,r,r,tone);
+        box(u-13,v,27,13,s[0]);
+        for(const dx of [-17,17]){
+          stone(u+dx-4,v-6,9,21);stone(u+dx-5,v-10,11,7);
+        }
+        for(let j=-10;j<=10;j+=5)box(u+j,v-9,2,22,s[2]);
+        if(canal){
+          oval(u,v+15,20,6,'#0c3440');oval(u,v+15,16,4,'#269398');
+          for(let j=-10;j<=10;j++){
+            box(u+j,v-4,1,20,sky[1+rnd(2)]);
+            box(u+j,v+3+rnd(8),1,8,sky[3]+'aa');
+          }
+          for(let j=0;j<18;j++)box(u-13+rnd(26),v+13+rnd(5),4,2,'#92e4d6');
+          falls.push([u,v-5]);
+        }else if(ruins){
+          box(u-10,v+9,21,4,s[3]);
+          gem(u,v-1,14);gem(u-12,v+5,6);gem(u+12,v+5,6);
+        }else{
+          for(let j=-9;j<=9;j+=6){
+            box(u+j,v-5,3,10,'#ac5c39');box(u+j,v-5,2,6,'#ffc355');
+          }
+          glow(u,v,20,'#ffa832');
+        }
+        gem(u,v-16,4);
+      }
+      function spire(u,v){
+        for(let i=0;i<3;i++)stone(u-15,v-i*9-9,31,10);
+        for(const side of [-1,1]){
+          box(u+side*7-2,v-22,5,12,s[0]);box(u+side*7-1,v-21,3,8,'#ffb85b');
+          box(u+side*7-1,v-21,2,5,'#ffff98');
+        }
+        for(let i=0;i<20;i++){
+          const span=2+Math.round(i*.7)+Math.floor(i*i*.016);
+          box(u-span-2,v-43+i,span*2+5,3,s[0]);
+          box(u-span,v-43+i,span+1,1,i%4?'#335684':'#5780a9');
+          box(u,v-43+i,span+1,1,i%4?'#1b3967':'#29527b');
+          box(u-span,v-43+i,3,1,'#bed7ee');
+        }
+        box(u-22,v-23,45,2,s[5]);
+        box(u-1,v-50,2,9,s[0]);box(u-2,v-50,4,4,'#ffde88');
+      }
+      function obelisk(u,v){
+        for(const side of [-1,1]){
+          const z=u+16*side;
+          plinth(z,v+7,24+rnd(18),11,false);
+          gem(z,v-14,4);
+        }
+        poly(s[0],u,v-46,u+11,v-32,u+7,v,u-7,v,u-11,v-32);
+        poly(s[3],u,v-44,u,v-3,u-6,v-3,u-9,v-31);
+        poly(s[2],u,v-44,u+9,v-31,u+6,v-3,u,v-3);
+        line(u,v-44,u-9,v-31,s[5]);
+        line(u,v-37,u,v-7,light);gem(u,v-24,7);
+        stone(u-10,v-4,21,8);
+      }
+      const tall=h>w,span=tall?h:w;
+      const count=Math.max(1,Math.floor(span/57));
+      for(let i=0;i<count;i++){
+        const u=tall?cx:x+Math.round((i+.5)*w/count);
+        const v=tall?y+Math.round((i+.5)*h/count):cy;
+        if(pass){
+          if(style===1&&i===0){
+            plinth(u,v+15,37,20,false);banner(u,v-18);
+          }else tree(u,v+16,16+rnd(7));
+        }else if(snow){
+          if(style===2&&i%2)shrine(u,v-3);
+          else if(style===3)tree(u,v+13,16);
+          else spire(u,v+17);
+        }else if(ruins){
+          if(style===2||i%2)shrine(u,v-3);
+          else obelisk(u,v+18);
+        }else{
+          if(style===3||i%2)tree(u,v+16,17);
+          else shrine(u,v-3);
+        }
+      }
+      if(!tall&&count%2===0&&style===0)banner(cx,y+h-32);
+      for(const u of [x+5,x+w-6]){
+        bush(u,y+4,8+rnd(6));
+        if(rnd(2))bush(u,y+h-10,8);
+      }
+      for(let i=0;i<w;i+=7)if(!rnd(4))grass(x+i,end+3,leaf,8);
+    }
+    if(large){
+      region(a,mission,art,{rnd,stone,grass,bush,plinth,banner,ripples});
+    }else courtyard();
+    function courtyard(){
     // The perimeter lies outside the playable stone platform.
     box(0,0,600,400,s[0]);
     for(let i=0;i<4;i++)box(0,i*10,600,12,sky[i]);
@@ -272,6 +666,7 @@ const ArenaArt=(()=>{
       box(18,53+i,564,1,'rgba(12,10,30,'+(.28-i*.018)+')');
       box(18,371-i,564,1,'rgba(12,10,27,'+(.25-i*.018)+')');
     }
+    }
     // The two passable surfaces keep a broken but clearly rectangular rim.
     for(const {x,y,w,h} of a.mud||[]){
       box(x,y,w,h,'#39202c');
@@ -320,6 +715,7 @@ const ArenaArt=(()=>{
     for(const {x,y,w,h} of a.blocks||[]){
       box(x+4,y+6,w+3,h,'#0b0b2288');box(x+2,y+2,w+2,h+1,'#1111267f');
       box(x-1,y-1,w+2,h+2,s[0]);
+      if(large)box(x+7,y+8,w,h,'#110d2933');
       const edge=y+h-17;
       for(let i=0;i<2;i++){
         const split=Math.round(w*(i?.35:.6));
@@ -349,37 +745,73 @@ const ArenaArt=(()=>{
         if(!rnd(4))grass(x+i,y+h,leaf,5);
       }
       for(const u of [x+3,x+w-5])if(rnd(3))bush(u,y+3,6+rnd(3));
+      if(large)fort(x,y,w,h);
     }
-    return {bg,flames,flowers,light};
+    if(large)buffer.finish();
+    return {bg,flames,flowers,light,ripples,falls};
   }
-  function draw(c,a,mission,t=0){
-    if(!Object.hasOwn(themes,mission))mission='canal';
+  // Keep one 2400 × 1600 backing store (14.65 MiB) plus the four small board
+  // previews. Layouts are immutable during playback, including camera movement.
+  let active=null;
+  function scenery(a,mission,large){
+    if(large){
+      if(active?.layout===a&&active.mission===mission)return active.image;
+      const key=JSON.stringify([mission,a.seed,a.width,a.height,a.blocks,a.cover,a.mud,a.landmarks]);
+      if(active?.key===key)active.layout=a;
+      else{
+        if(active)active.image.bg.width=0;
+        active={key,layout:a,mission,image:build(a,mission)};
+      }
+      return active.image;
+    }
     const key=JSON.stringify([mission,a.seed,a.blocks,a.cover,a.mud]);
     if(!grounds.has(key)){
       if(grounds.size>=4)grounds.delete(grounds.keys().next().value);
       grounds.set(key,build(a,mission));
     }
-    const {bg,flames,flowers,light}=grounds.get(key),{box,poly}=painter(c);
+    return grounds.get(key);
+  }
+  function draw(c,a,mission,t=0,view){
+    if(!Object.hasOwn(themes,mission))mission='canal';
+    const large=a.width>600||a.height>400;
+    const {bg,flames,flowers,light,ripples,falls}=scenery(a,mission,large),{box,poly}=painter(c);
+    const left=Math.max(0,Math.floor(view?.x||0)),top=Math.max(0,Math.floor(view?.y||0));
+    const right=Math.min(bg.width,Math.ceil((view?.x||0)+(view?.w||bg.width)));
+    const bottom=Math.min(bg.height,Math.ceil((view?.y||0)+(view?.h||bg.height)));
+    const visible=(x,y)=>x>left-25&&x<right+25&&y>top-25&&y<bottom+25;
     c.save();
     c.imageSmoothingEnabled=false;
-    c.drawImage(bg,0,0);
-    for(const [x,y] of flowers)box(x+Math.sin(t*.004+x),y,2,1,'#ffeaac');
+    c.drawImage(bg,left,top,right-left,bottom-top,left,top,right-left,bottom-top);
+    for(const [x,y] of flowers)if(visible(x,y))box(x+Math.sin(t*.004+x),y,2,1,'#ffeaac');
+    for(const [x,y] of ripples)if(visible(x,y)){
+      const dx=Math.sin(t*.003+x)*3;
+      box(x+dx,y,4,1,'#97f7f79e');
+      box(x-dx,y+2,7,1,'#4bbaba9e');
+    }
+    for(const [x,y] of falls)if(visible(x,y)){
+      for(let i=0;i<8;i++){
+        const u=x-9+i*7%19,v=y+Math.round((i*9+t*.039)%16);
+        box(u,v,1,4,'#afffffcc');box(u-2,y+20+Math.round(Math.sin(i+t*.008)),4,1,'#f2fffe');
+      }
+    }
     const snow=mission==='citadel',ruins=mission==='ruins',pass=mission==='pass';
     for(const [x,y] of flames){
+      if(!visible(x,y))continue;
       const flame=Math.floor(4*Math.sin(t*.014+x)),dx=Math.round(3*Math.sin(t*.009+x));
       poly(snow?'#29bfff':'#ff4f1f',x-5,y,x-4,y-8,x-2,y-5,x+dx,y-14+flame,x+5,y-7,x+5,y);
       poly(snow?'#85f8ff':'#ffce47',x-3,y,x+dx,y-9,x+3,y);
       box(x-1,y-4,2,4,'#fffdd7');box(x-dx,y-16+flame,1,2,light);
     }
-    for(let i=0;i<45;i++){
-      const y=(i*117+t*(snow?.018:pass?.022:-.008)+Math.sin(t*.002+i)*5)%400;
-      const x=(i*277+Math.sin(t*.002+i)*8+t*(pass?.011:.003))%600;
+    for(let i=0;i<(large?680:45);i++){
+      const y=(i*117+t*(snow?.018:pass?.022:-.008)+Math.sin(t*.002+i)*5)%bg.height;
+      const x=(i*277+Math.sin(t*.002+i)*8+t*(pass?.011:.003))%bg.width;
+      if(large&&!visible(x,y<0?bg.height+y:y))continue;
       const bright=Math.sin(t*.002-i)>.3;
       if(pass)box(x,y,3,Math.sin(t*.008+i)>0?2:1,bright?'#f6ad42bd':'#cc472a94');
       else if(snow)box(x,y,bright?2:1,2,'#f3fcffb8');
-      else if(bright)box(x,y<0?400+y:y,2,1,ruins?'#faafffba':'#d4fc648b');
+      else if(bright)box(x,y<0?bg.height+y:y,2,1,ruins?'#faafffba':'#d4fc648b');
     }
-    if(mission==='canal'){
+    if(mission==='canal'&&!large){
       for(const x of [138,300,462])for(let i=0;i<10;i++){
         const y=25+Math.round((i*11+t*.038)%18);
         box(x-12+(i*17)%28,y,1,4,'#ecffffbc');

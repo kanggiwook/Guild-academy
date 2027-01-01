@@ -374,10 +374,11 @@ const Engine = (() => {
       .filter((s, i) => s && s.group === (i ? 'magic' : weapon) &&
         (!Array.isArray(options.known) || options.known.includes(s.id)));
     const expedition = options.expedition;
-    const seeded = Number.isInteger(options.arenaSeed) || !!expedition;
+    const wide = options.wide === true;
+    const seeded = wide || Number.isInteger(options.arenaSeed) || !!expedition;
     const maps = seeded && (typeof module === 'undefined' ? Arena : require('./arena.js'));
     const contracts = expedition && (typeof module === 'undefined' ? Contracts : require('./contracts.js'));
-    const arena = seeded && maps.generate(options.arenaSeed, options.mission, options.stance, expedition);
+    const arena = seeded && maps.generate(options.arenaSeed, options.mission, options.stance, expedition, wide);
     const nav = seeded && maps.navigation(arena);
     const visible = (u,t) => !nav || nav.clear(u,t);
     const attr = key => seeded && Number.isFinite(options.attrs?.[key]) ? clamp(options.attrs[key],1,20) : 10;
@@ -395,8 +396,11 @@ const Engine = (() => {
     // 기술을 사용하지 않은 기존 실습 기록은 원래 조건으로 재현한다.
     const hard = difficulty === 'hard';
     const terrainScale = seeded ? {canal:.87, ruins:.94, pass:1.02, citadel:1.17}[mission] : 1;
+    // The second enemy line joins later on the large map. Scale only the new
+    // encounters, keeping the original convoy timing and health in old replays.
+    const fieldScale = wide ? (hard ? 1.25 : 1.12) * (mission==='citadel' ? 1.08 : 1) : 1;
     const hpScale = (!modern && !advanced ? 1 : hard ? 1.66 : 1.48) *
-      { canal:1, ruins:1.24, pass:1.56, citadel:1.8 }[mission] * (1-support*.13) * terrainScale;
+      { canal:1, ruins:1.24, pass:1.56, citadel:1.8 }[mission] * (1-support*.13) * terrainScale * fieldScale;
 
     function unit(id, x, y, hp, speed, range, damage, interval) {
       if (seeded) {
@@ -406,6 +410,7 @@ const Engine = (() => {
       if (!expedition && id.startsWith('g')) {
         hp = Math.round(hp * hpScale);
         if (modern || advanced) damage += hard ? 3 : 1;
+        if (wide) damage += hard ? 3 : {canal:0,ruins:1,pass:2,citadel:2}[mission];
         if (support) damage = Math.max(1, damage - 2 * support);
       }
       return { id, x, y, hp, maxHp: hp, speed, range, damage, interval, ready: 0,
@@ -424,9 +429,9 @@ const Engine = (() => {
       const type = expedition.monsters[index], boss = !!expedition.boss && index === 0;
       const [hp,speed,range,damage,delay] = species[type];
       const rank = clamp(expedition.rank || 1,1,3)-1;
-      const scale = (1+rank*.44) * (boss ? 1.60 : 1);
+      const scale = (wide ? 1.15+rank*.74 : 1+rank*.44) * (boss ? 1.60 : 1);
       const enemy = unit(id,0,0,Math.round(hp*scale),speed,range,
-        damage + rank*2 + (boss?3:0),delay);
+        damage + (wide ? 1+rank*4 : rank*2) + (boss?3:0),delay);
       labels[id] = contracts.monsters[type].name;
       return Object.assign(enemy,{type,boss});
     }
@@ -459,6 +464,13 @@ const Engine = (() => {
     const allies = expedition ? [leon, vet] : [leon, vet, herb];
     const enemies = [g1, g2, g3];
     const units = [...allies, ...enemies];
+    if (wide) {
+      for (const u of units) {
+        u.speed = u===herb && !expedition ? 5.1 : clamp(2.45+u.speed*.73,4.55,7.5);
+      }
+    }
+    const ai = wide && (typeof module === 'undefined' ? Tactics : require('./tactics.js'))
+      .create({arena,nav,units,allies,enemies,metrics,tactic,options});
     const alive = u => u.hp > 0;
     const priority = tactic === 'guard' ? [g3, g1, g2] : [g1, g3, g2];
     const nearest = (u, list) => list.filter(alive).sort((a, b) => distance(u, a) - distance(u, b))[0];
@@ -523,6 +535,10 @@ const Engine = (() => {
         for (const strength of u.barriers.values()) frame.shield += strength;
         frame.status = status(u);
         if (u.type) Object.assign(frame,{type:u.type,boss:u.boss});
+        if (wide) {
+          frame.intent = !alive(u) ? '전투 불능' : tick < u.stunned ? '기절' : u.intent;
+          frame.target = alive(u) ? u.target : null;
+        }
       }
       return frame;
     });
@@ -920,7 +936,8 @@ const Engine = (() => {
       }
     }
     const failed = () => expedition ? !alive(leon) : !alive(herb) || (advanced && !alive(leon));
-    for (tick = 1; tick <= 240 && (!expedition || alive(leon)); tick++) {
+    const limit = wide ? 600 : 240;
+    for (tick = 1; tick <= limit && (!expedition || alive(leon)); tick++) {
       const fromX=leon.x,fromY=leon.y;
       if (nav) recovery();
       for (const resolve of delayed.get(tick) || []) resolve();
@@ -930,8 +947,8 @@ const Engine = (() => {
       }
       for (const u of units) {
         if (advanced && failed()) break;
-        if (!alive(u) || (!expedition && u === herb) || tick < u.stunned) continue;
-        const t = target(u);
+        if (!alive(u) || (!wide && !expedition && u === herb) || tick < u.stunned) continue;
+        const t = ai ? ai.act(u,tick,target(u)) : target(u);
         if (!t) continue;
         const d = distance(u, t);
         if (d > u.range || !visible(u,t)) {
@@ -979,16 +996,17 @@ const Engine = (() => {
     const success = !failed() && !enemies.some(alive);
     const summary = expedition
       ? success ? '적을 모두 쓰러뜨렸습니다. 학생이 생환했습니다.' :
-        !alive(leon) ? '학생이 쓰러져 원정에서 후퇴했습니다.' : '24초 안에 적을 모두 처치하지 못했습니다.'
+        !alive(leon) ? '학생이 쓰러져 원정에서 후퇴했습니다.' : limit / 10 + '초 안에 적을 모두 처치하지 못했습니다.'
       : advanced
       ? success ? '적을 모두 쓰러뜨렸습니다. 학생과 약초사가 함께 생환했습니다.'
         : !alive(herb) ? '약초사가 쓰러졌습니다. 후방을 엄호할 기술을 준비하세요.'
           : !alive(leon) ? '학생이 쓰러졌습니다. 출발 위치와 방어 기술을 점검하세요.'
-            : '24초 안에 적을 모두 처치하지 못했습니다.'
+            : limit / 10 + '초 안에 적을 모두 처치하지 못했습니다.'
       : success
       ? '고블린을 모두 쓰러뜨렸습니다. 약초사는 체력 ' + herb.hp + '을 남기고 수로를 건넜습니다.'
       : !alive(herb) ? '약초사가 쓰러졌습니다. 후위로 파고든 적을 더 빨리 막아야 합니다.'
         : '제한 시간 안에 고블린을 모두 처치하지 못했습니다.';
+    if (ai) ai.finish();
     metrics.distance=Math.round(metrics.distance);
     return { frames, events, casts, success, summary, ...(seeded ? {arena,metrics} : {}) };
   }

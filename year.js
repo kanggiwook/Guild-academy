@@ -237,7 +237,7 @@ const Year = (() => {
     const assist=exam(y)&&result&&!result.win&&t.assist?Math.min(4,result.tries):0;
     const arenaSeed=(c.world.seed ^ Math.imul(c.world.tick+1,0x55acb695) ^
       Math.imul(id+1,0x729b47f7) ^ Math.imul((t.attempts??result?.tries??0)+1,0x9e3779b1))>>>0;
-    return {mission,arenaSeed,attrs:{...a},stance:t.stance,assist,tries:result?.tries||0,known:p.learning.known.slice(),
+    return {mission,arenaSeed,wide:true,maneuver:['flank','kite','hold'].includes(t.maneuver)?t.maneuver:'adaptive',attrs:{...a},stance:t.stance,assist,tries:result?.tries||0,known:p.learning.known.slice(),
       regionNote:'지역 보정 · 체력 '+sign(local.hp)+' / 공격 '+sign(local.power)+' / 보상 '+sign(local.reward)+' G',
       hp:clamp(Math.round((a.지구력+a.방어+a.균형-27)*1.6-p.fatigue*.22-p.injury*12+(p.path==='faith'?a.신앙*.7:0))+local.hp,-25,35),
       power:clamp(Math.round(((['bow','dagger','staff'].includes(t.choice)?a.정밀:a.근력)+a.균형-13)/4+(p.mood-70)/25+(p.path==='spirit'?1:0))+local.power,0,8),
