@@ -1,15 +1,17 @@
 // 한 주 단위 육성, 0.1초 단위 수로 실습
 const Engine = (() => {
-  const initial = () => ({ sword: 14, spear: 4, bow: 2 });
+  const initial = () => ({ sword: 14, spear: 4, bow: 2, dagger: 6, axe: 5, hammer: 4, shield: 7, staff: 3 });
+  const weaponKeys = Object.keys(initial());
+  const defaultGrades = { sword: 'C', spear: 'S', bow: 'A', dagger: 'A', axe: 'B', hammer: 'C', shield: 'B', staff: 'A' };
   const round = n => Math.round(n * 10) / 10;
 
   function train(stats, weapon, grade) {
     const rates = { S: 1.5, A: 1.25, B: 1, C: 0.8 };
     const rank = typeof grade === 'string' && Object.hasOwn(rates, grade)
-      ? grade : { sword: 'C', spear: 'S', bow: 'A' }[weapon];
+      ? grade : defaultGrades[weapon];
     const rate = rates[rank];
     // 숙련 12부터 같은 진도를 나가는 데 두 배의 시간이 든다.
-    const level = stats[weapon];
+    const level = stats[weapon] ?? initial()[weapon];
     const amount = level >= 12 ? rate / 2 : Math.min(rate, (12 - level + rate) / 2);
     return { ...stats, [weapon]: round(level + amount) };
   }
@@ -18,6 +20,7 @@ const Engine = (() => {
     g1: '고블린 전사', g2: '투석병', g3: '습격병' };
   const distance = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
   const hues = {
+    dagger: '#f694ae', axe: '#ff8454', hammer: '#e6ae72', shield: '#83b4ff', staff: '#b78bfa',
     sword: '#ff995e', spear: '#50dacc', bow: '#b9e666', fire: '#ff7958', ice: '#80d9ff',
     storm: '#bd9cff', earth: '#e7ab68', wind: '#6ef5d3', light: '#ffe38a', shadow: '#c78bff', nature: '#8fe57b'
   };
@@ -56,7 +59,7 @@ const Engine = (() => {
   const techniques = [
     ['sword', 'duel', '결투', 'rush', 5, 96, 'strong', [['dash', 19], ['taunt', 20]]],
     ['sword', 'avenger', '보복검', 'riposte', 5, 78, 'near', [['wound', 14], ['brace', 9]]],
-    ['sword', 'wheel', '회전참', 'cleave', 5, 78, 'near', [['splash', 13, 90], ['pulse', 7, 90, 8]]],
+    ['sword', 'wheel', '회전 베기', 'cleave', 5, 78, 'near', [['splash', 13, 90], ['pulse', 7, 90, 8]]],
     ['sword', 'fang', '쌍아', 'flurry', 4, 58, 'focus', [['hit', 14], ['rebound', 10]]],
     ['sword', 'pommel', '자루치기', 'thrust', 4, 68, 'threat', [['hit', 13], ['stun', 12]]],
     ['sword', 'rescue', '구원참', 'rush', 6, 134, 'flank', [['dash', 17], ['escort', 15]]],
@@ -199,6 +202,76 @@ const Engine = (() => {
     ['nature', 'lotus', '연꽃의 축복', 'drain', 7, 203, 'focus', [['hit', 14], ['nurse', 17], ['refresh', 8]]],
     ['nature', 'fangs', '맹독니', 'skewer', 6, 243, 'strong', [['ratio', 14], ['poison', 4, 4]]]
   ];
+  // Keep the first 168 atlas indices stable. Append new weapons in recruitment order.
+  const weaponTechniques = [
+    ['sword', 'jab', '찌르기', 'thrust', 4, 78, 'focus', [['hit', 17], ['line', 9], ['delay', 5]]],
+    ['sword', 'overhead', '내려찍기', 'execute', 6, 62, 'strong', [['ratio', 18], ['stun', 10], ['blast', 8, 68]]],
+
+    ['dagger', 'knifeRush', '파고들기', 'rush', 4, 102, 'focus', [['dash', 13], ['expose', 20, 4]]],
+    ['dagger', 'twinCut', '쌍날 베기', 'flurry', 4, 54, 'near', [['combo', 8, 2, 2], ['bleed', 2, 2]]],
+    ['dagger', 'kidney', '급소 찌르기', 'thrust', 5, 53, 'weak', [['finish', 13], ['delay', 14]]],
+    ['dagger', 'ankle', '발목 베기', 'rend', 4, 57, 'flank', [['hit', 15], ['slow', 32], ['root', 10]]],
+    ['dagger', 'fade', '그림자 이탈', 'rush', 5, 61, 'strong', [['hit', 19], ['retreat', 32], ['weaken', 28]]],
+    ['dagger', 'needleFan', '부채 베기', 'cleave', 5, 65, 'crowd', [['splash', 11, 74], ['bleed', 3, 2]]],
+    ['dagger', 'viper', '독니 찌르기', 'venom', 6, 60, 'strong', [['ratio', 11], ['poison', 4, 5]]],
+    ['dagger', 'cutpurse', '빈틈 노리기', 'mark', 4, 59, 'weak', [['hit', 9], ['expose', 25, 5], ['reset', 0]]],
+    ['dagger', 'stiletto', '송곳 연타', 'flurry', 5, 56, 'focus', [['combo', 6, 4, 2], ['delay', 5]]],
+    ['dagger', 'sidestep', '흘려베기', 'riposte', 5, 63, 'threat', [['hit', 16], ['brace', 10], ['thorn', 18, 5]]],
+    ['dagger', 'nightfall', '암야참', 'rush', 6, 124, 'archer', [['dash', 15], ['stun', 11], ['echo', 11, 4]]],
+    ['dagger', 'vendetta', '복수의 칼날', 'rend', 5, 66, 'near', [['wound', 15], ['bleed', 2, 2], ['recover', 10]]],
+
+    ['axe', 'chop', '장작 패기', 'execute', 5, 69, 'focus', [['hit', 24], ['weaken', 25]]],
+    ['axe', 'crescent', '반월참', 'cleave', 5, 82, 'crowd', [['splash', 15, 84], ['rebound', 6]]],
+    ['axe', 'beard', '걸어 당기기', 'skewer', 5, 91, 'archer', [['hit', 15], ['pull', 34], ['expose', 23, 4]]],
+    ['axe', 'cyclone', '도끼바람', 'sweep', 7, 74, 'near', [['splash', 10, 90], ['pulse', 9, 90, 5], ['pulse', 8, 90, 10]]],
+    ['axe', 'sunder', '갑주 분쇄', 'rend', 6, 78, 'strong', [['ratio', 15], ['expose', 35, 5]]],
+    ['axe', 'hew', '양단', 'execute', 6, 65, 'weak', [['finish', 20], ['line', 14]]],
+    ['axe', 'wildFury', '광란', 'flurry', 7, 69, 'strong', [['combo', 12, 2, 5], ['empower', 36, 6]]],
+    ['axe', 'stump', '뿌리 자르기', 'sweep', 5, 73, 'flank', [['hit', 17], ['bind', 66, 20], ['bleed', 2, 2]]],
+    ['axe', 'splitRock', '바위 쪼개기', 'cleave', 6, 72, 'strong', [['hit', 21], ['erupt', 13, 81, 9]]],
+    ['axe', 'axeGuard', '도끼막기', 'riposte', 5, 70, 'threat', [['hit', 16], ['taunt', 20], ['brace', 14]]],
+    ['axe', 'redArc', '붉은 궤적', 'rend', 6, 84, 'crowd', [['splash', 13, 82], ['bleed', 3, 3], ['recover', 9]]],
+    ['axe', 'timber', '나무 쓰러뜨리기', 'execute', 7, 80, 'strong', [['ratio', 20], ['push', 38], ['stun', 18]]],
+
+    ['hammer', 'slam', '강타', 'execute', 5, 70, 'focus', [['hit', 22], ['stun', 11]]],
+    ['hammer', 'tremor', '진동파', 'sweep', 6, 80, 'near', [['splash', 13, 96], ['silence', 96, 10]]],
+    ['hammer', 'mallet', '정수리 치기', 'skewer', 5, 65, 'threat', [['finish', 14], ['weaken', 32]]],
+    ['hammer', 'anvil', '모루 깨기', 'execute', 7, 74, 'strong', [['hit', 20], ['expose', 37, 6], ['stun', 8]]],
+    ['hammer', 'quakeRing', '지축 울리기', 'nova', 7, 83, 'crowd', [['splash', 15, 112], ['repel', 26], ['chill', 130, 28]]],
+    ['hammer', 'rattle', '연쇄 충격', 'chain', 6, 71, 'strong', [['hit', 17], ['arc', 12, 13]]],
+    ['hammer', 'drive', '못박기', 'thrust', 5, 67, 'flank', [['hit', 15], ['root', 22], ['echo', 9, 8]]],
+    ['hammer', 'ram', '공성추', 'rush', 6, 118, 'focus', [['dash', 20], ['push', 27], ['delay', 16]]],
+    ['hammer', 'blacksmith', '대장장이의 혼', 'banner', 7, 73, 'near', [['wound', 15], ['rally', 30, 5], ['brace', 12]]],
+    ['hammer', 'upheaval', '지반 뒤집기', 'sweep', 7, 86, 'crowd', [['hit', 14], ['gather', 48], ['erupt', 18, 87, 11]]],
+    ['hammer', 'bell', '종 울리기', 'nova', 6, 77, 'threat', [['splash', 14, 101], ['blind', 101, 30], ['reset', 1]]],
+    ['hammer', 'crusher', '파쇄격', 'execute', 7, 75, 'weak', [['finish', 20], ['blast', 16, 85], ['delay', 7]]],
+
+    ['shield', 'bash', '방패 치기', 'thrust', 4, 58, 'focus', [['hit', 16], ['stun', 9], ['brace', 7]]],
+    ['shield', 'bulwark', '방벽', 'aegis', 6, 70, 'near', [['hit', 12], ['taunt', 32], ['party', 10]]],
+    ['shield', 'intercept', '가로막기', 'rush', 5, 119, 'flank', [['dash', 14], ['taunt', 27], ['escort', 12]]],
+    ['shield', 'provoke', '도발', 'banner', 6, 89, 'strong', [['hit', 11], ['taunt', 39], ['thorn', 35, 6]]],
+    ['shield', 'reboundGuard', '튕겨내기', 'riposte', 5, 66, 'near', [['hit', 11], ['push', 38], ['thorn', 25, 7]]],
+    ['shield', 'shieldWall', '방패진', 'aegis', 7, 76, 'threat', [['hit', 15], ['party', 15], ['reset', 1]]],
+    ['shield', 'shieldRush', '방패 돌격', 'rush', 5, 120, 'strong', [['dash', 17], ['stun', 14], ['brace', 10]]],
+    ['shield', 'rim', '모서리 찍기', 'rend', 4, 61, 'weak', [['finish', 12], ['bleed', 2, 2]]],
+    ['shield', 'refuge', '엄호', 'banner', 6, 86, 'threat', [['hit', 13], ['escort', 16], ['nurse', 12], ['protect', 8]]],
+    ['shield', 'ironLine', '전선 밀기', 'sweep', 6, 78, 'crowd', [['splash', 12, 86], ['repel', 35], ['rally', 31, 3]]],
+    ['shield', 'buckler', '손목 쳐내기', 'riposte', 4, 64, 'strong', [['hit', 15], ['delay', 12], ['weaken', 22]]],
+    ['shield', 'lastStand', '결사방어', 'aegis', 6, 75, 'focus', [['wound', 15], ['brace', 18], ['recover', 14]]],
+
+    ['staff', 'staffJab', '끝찌르기', 'thrust', 4, 86, 'focus', [['hit', 16], ['push', 16], ['delay', 7]]],
+    ['staff', 'poleSweep', '하단 쓸기', 'sweep', 5, 90, 'flank', [['splash', 12, 72], ['root', 14], ['stun', 7]]],
+    ['staff', 'vault', '뛰어쳐내기', 'rush', 5, 114, 'archer', [['dash', 17], ['delay', 14], ['retreat', 34]]],
+    ['staff', 'willow', '버들치기', 'riposte', 5, 80, 'near', [['hit', 13], ['weaken', 24], ['thorn', 22, 6]]],
+    ['staff', 'windmill', '풍차 돌리기', 'cleave', 6, 93, 'crowd', [['splash', 12, 94], ['pulse', 8, 94, 5], ['brace', 8]]],
+    ['staff', 'staffLock', '관절 걸기', 'pin', 5, 81, 'strong', [['hit', 15], ['root', 21], ['weaken', 28]]],
+    ['staff', 'warding', '호신술', 'aegis', 6, 88, 'threat', [['hit', 12], ['protect', 12], ['escort', 14], ['nurse', 10]]],
+    ['staff', 'pressure', '점혈', 'thrust', 5, 79, 'weak', [['hit', 12], ['stun', 15], ['expose', 30, 4]]],
+    ['staff', 'resonance', '공명', 'chain', 7, 91, 'crowd', [['hit', 12], ['rebound', 11], ['pulse', 10, 96, 9]]],
+    ['staff', 'flow', '유수연격', 'flurry', 5, 80, 'focus', [['combo', 7, 3, 3], ['refresh', 6]]],
+    ['staff', 'focusStaff', '기합', 'haste', 6, 86, 'strong', [['hit', 15], ['rally', 30, 4], ['reset', 0]]],
+    ['staff', 'moonStaff', '달무리', 'sweep', 7, 92, 'near', [['splash', 13, 100], ['regen', 6, 3], ['refresh', 6]]]
+  ];
   const aims = {
     near: '가장 가까운 적', far: '가장 먼 적', flank: '습격병 우선', archer: '투석병 우선',
     weak: '체력 비율 최저', strong: '체력 최다', focus: '전술 우선', crowd: '밀집한 적',
@@ -260,44 +333,82 @@ const Engine = (() => {
     refresh: t => '아군 기본 공격 대기 ' + t/10 + '초 단축'
   };
   const rules = new Map();
-  for (const [element, id, name, fx, cd, range, aim, effects] of techniques) {
-    const group = ['sword', 'spear', 'bow'].includes(element) ? element : 'magic';
+  function register([element, id, name, fx, cd, range, aim, effects]) {
+    const group = weaponKeys.includes(element) ? element : 'magic';
     const condition = '거리 ' + range + ' 이내 · ' + aims[aim];
     const desc = condition + ' · ' + effects.map(([op, ...values]) => details[op](...values)).join(', ');
     skills.push({ id, group, name, desc, cd, fx, element, hue: hues[element] });
     rules.set(id, { range, aim, effects });
   }
+  techniques.forEach(register);
   const elements = Object.keys(hues);
   skills.sort((a, b) => elements.indexOf(a.element) - elements.indexOf(b.element));
+  weaponTechniques.forEach(register);
   const byId = new Map(skills.map(s => [s.id, s]));
 
-  function simulate(stats, weapon, tactic, loadout, difficulty = 'normal') {
-    const skill = stats[weapon];
+  // Reach in map pixels, speed in pixels per tick, recovery in 0.1-second ticks.
+  const weapons = {
+    sword:  { reach:44,  speed:3.6, hp:100, power:4,  growth:.70, delay:15, floor:8 },
+    spear:  { reach:78,  speed:3.6, hp:100, power:8,  growth:.70, delay:16, floor:8 },
+    bow:    { reach:175, speed:3.6, hp:100, power:9,  growth:.70, delay:17, floor:8 },
+    dagger: { reach:40,  speed:4.6, hp:90,  power:4,  growth:.53, delay:11, floor:6 },
+    axe:    { reach:54,  speed:3.3, hp:115, power:10, growth:.85, delay:18, floor:10 },
+    hammer: { reach:51,  speed:3.0, hp:125, power:14, growth:.95, delay:21, floor:12 },
+    shield: { reach:45,  speed:3.4, hp:135, power:7,  growth:.60, delay:15, floor:9 },
+    staff:  { reach:70,  speed:3.9, hp:100, power:6,  growth:.63, delay:14, floor:7 }
+  };
+  const clamp = (n, min, max) => Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : 0;
+  function cooldown(skill, magic = 0) {
+    const s = typeof skill === 'string' ? byId.get(skill) : skill;
+    return s.group === 'magic' ? round(s.cd * (1 - Math.trunc(clamp(magic, 0, 8)) * .04)) : s.cd;
+  }
+
+  function simulate(stats, weapon, tactic, loadout, difficulty = 'normal', options = {}) {
+    const skill = stats[weapon] ?? initial()[weapon];
     const equipped = [byId.get(loadout?.[0]), byId.get(loadout?.[1])]
       .filter((s, i) => s && s.group === (i ? 'magic' : weapon));
+    const mission = ['ruins', 'pass', 'citadel'].includes(options.mission) ? options.mission : 'canal';
+    const advanced = mission !== 'canal';
+    const mentor = Math.trunc(clamp(options.mentor, 0, 3));
+    const start = options.stance === 'front' ? 202 : options.stance === 'rear' ? 76 : 112;
+    const { reach, speed, hp, power, growth, delay, floor } = weapons[weapon];
+    const attack = Math.round(power + skill * growth + clamp(options.power, 0, 8));
+    const interval = Math.max(floor, Math.round(delay - skill * .3)) - Math.trunc(clamp(options.haste, 0, 2));
     // 기술을 사용하지 않은 기존 실습 기록은 원래 조건으로 재현한다.
-    const hard = equipped.length > 0 && difficulty === 'hard';
-    const hpScale = !equipped.length ? 1 : hard ? 1.66 : 1.48;
-    const [reach, power, delay] = {
-      sword: [44, 4, 15], spear: [78, 8, 16], bow: [175, 9, 17]
-    }[weapon];
+    const hard = difficulty === 'hard';
+    const hpScale = (!equipped.length && !advanced ? 1 : hard ? 1.66 : 1.48) *
+      { canal:1, ruins:1.24, pass:1.56, citadel:1.8 }[mission];
 
     function unit(id, x, y, hp, speed, range, damage, interval) {
       if (id.startsWith('g')) {
         hp = Math.round(hp * hpScale);
-        if (equipped.length) damage += hard ? 3 : 1;
+        if (equipped.length || advanced) damage += hard ? 3 : 1;
       }
       return { id, x, y, hp, maxHp: hp, speed, range, damage, interval, ready: 0,
         stunned: 0, rooted: 0, marked: 0, poisoned: 0, bleeding: 0, ward: 0, shield: 0,
-        burned: 0, slowed: 0, taunted: 0, weakened: 0, delay: 0, buffs: [], barriers: new Map() };
+        burned: 0, slowed: 0, taunted: 0, weakened: 0, delay: 0, swings: 0, buffs: [], barriers: new Map() };
     }
-    const leon = unit('leon', 112, 187, 100, 3.6, reach,
-      Math.round(power + skill * 0.7), Math.max(8, Math.round(delay - skill * 0.3)));
-    const vet = unit('vet', 168, 152, 120, 2.3, 63, 10, 14);
+    const leon = unit('leon', start, 187, hp + Math.round(clamp(options.hp, -25, 35)),
+      speed + clamp(options.speed, -.7, 1.2), reach, attack, interval);
+    const vet = unit('vet', 168, 152, 120 + mentor * 12, 2.3, 63, 10 + mentor, 14);
     const herb = unit('herb', 52, 222, 50, 0, 0, 0, 0);
     const g1 = unit('g1', 326, 152, 96, 2.4, 41, 10, 15);
     const g2 = unit('g2', 430, 168, 86, 2.1, 122, 7, 15);
     const g3 = unit('g3', 382, 222, 84, 2.8, 40, 10, 16);
+    if (mission === 'ruins') {
+      g2.range = 158;
+      g2.interval = 16;
+      g3.damage -= 4;
+      g3.speed = 3.4;
+    } else if (mission === 'pass') {
+      g1.speed = 3;
+      g3.speed = 3.7;
+      g3.damage += 6;
+    } else if (mission === 'citadel') {
+      g2.range = 190;
+      g2.speed = 2.5;
+      g3.speed = 4.2;
+    }
     const allies = [leon, vet, herb];
     const enemies = [g1, g2, g3];
     const units = [...allies, ...enemies];
@@ -309,6 +420,17 @@ const Engine = (() => {
       if (u === leon) return priority.find(alive);
       if (u === vet) return enemies.find(alive);
       if (u.taunted > tick && alive(leon)) return leon;
+      if (mission === 'ruins') {
+        if (u === g2) return herb;
+        if (u === g3) return leon;
+      } else if (mission === 'pass') {
+        if (u === g1 && alive(vet)) return vet;
+        if (u === g2) return leon;
+      } else if (mission === 'citadel') {
+        if (u === g1) return leon;
+        if (u === g2) return u.swings % 2 && alive(vet) ? vet : herb;
+        if (u === g3) return Math.floor((tick - 1) / 80) % 2 ? leon : herb;
+      }
       if (u === g3) return herb;
       return nearest(u, [vet, leon, herb]);
     }
@@ -326,6 +448,7 @@ const Engine = (() => {
       if (u.slowed > tick) return '둔화';
       if (u.weakened > tick) return '약화';
       if (u.delay) return '지연';
+      if (mission === 'citadel' && enemies.includes(u) && enemies.some(e => !alive(e))) return '격노';
       const active = u.buffs.find(b => b.until > tick);
       if (active) return active.label;
       if (allies.includes(u)) {
@@ -347,7 +470,7 @@ const Engine = (() => {
     });
     const frames = [snapshot()];
     const events = [], casts = [];
-    const cooldown = new Map();
+    const readyAt = new Map();
     const delayed = new Map();
 
     function log(u, t, id, damage, heal = 0) {
@@ -361,6 +484,7 @@ const Engine = (() => {
 
     function hit(u, t, amount, id) {
       if (!alive(t)) return 0;
+      if (t === leon && weapon === 'shield') amount = Math.max(0, amount - 2);
       const reflect = allies.includes(t) && tick < counterUntil;
       if (reflect) amount = Math.max(0, amount - 4);
       for (const key of ['ward', 'shield']) {
@@ -554,14 +678,15 @@ const Engine = (() => {
     }
 
     function activate(s) {
-      const { id, cd } = s;
-      if (tick < (cooldown.get(id) || 0)) return;
+      const { id } = s;
+      if (tick < (readyAt.get(id) || 0)) return;
+      const nextCast = tick + Math.round(cooldown(s, options.magic) * 10);
       const rule = rules.get(id);
       if (rule) {
         const t = pickTarget(rule);
         if (!t) return;
         casts.push({ tick, from: leon.id, to: t.id, skill: id });
-        cooldown.set(id, tick + cd * 10);
+        readyAt.set(id, nextCast);
         perform(id, t, rule.effects);
         return;
       }
@@ -588,7 +713,7 @@ const Engine = (() => {
       }
       if (!t) return;
       casts.push({ tick, from: leon.id, to: t.id, skill: id });
-      cooldown.set(id, tick + cd * 10);
+      readyAt.set(id, nextCast);
       const strike = (enemy, amount) => hit(leon, enemy, amount, id);
       const area = (center, radius, amount, stun = 0) => {
         for (const enemy of foes) {
@@ -672,6 +797,7 @@ const Engine = (() => {
         activate(s);
       }
       for (const u of units) {
+        if (advanced && (!alive(leon) || !alive(herb))) break;
         if (!alive(u) || u === herb || tick < u.stunned) continue;
         const t = target(u);
         if (!t) continue;
@@ -695,22 +821,31 @@ const Engine = (() => {
             continue;
           }
           hit(u, t, u.damage - (u.weakened > tick ? 4 : 0));
+          u.swings++;
           if (ally && tick < bannerUntil && alive(t)) hit(u, t, 4, 'banner');
           u.ready = tick + (ally && tick < hasteUntil ? Math.ceil(u.interval / 2) : u.interval);
+          if (mission === 'ruins' && u === g3 && u.swings % 2) u.ready = tick + 4;
+          if (mission === 'pass' && u === g1 && alive(t)) shift(t, -16);
+          if (mission === 'citadel' && !ally && enemies.some(e => !alive(e))) u.ready -= 4;
         }
       }
       frames.push(snapshot());
-      if (!alive(herb) || !enemies.some(alive)) break;
+      if (!alive(herb) || !enemies.some(alive) || (advanced && !alive(leon))) break;
     }
-    const success = alive(herb) && !enemies.some(alive);
-    const summary = success
+    const success = alive(herb) && !enemies.some(alive) && (!advanced || alive(leon));
+    const summary = advanced
+      ? success ? '적을 모두 쓰러뜨렸습니다. 학생과 약초사가 함께 생환했습니다.'
+        : !alive(herb) ? '약초사가 쓰러졌습니다. 후방을 엄호할 기술을 준비하세요.'
+          : !alive(leon) ? '학생이 쓰러졌습니다. 출발 위치와 방어 기술을 점검하세요.'
+            : '24초 안에 적을 모두 처치하지 못했습니다.'
+      : success
       ? '고블린을 모두 쓰러뜨렸습니다. 약초사는 체력 ' + herb.hp + '을 남기고 수로를 건넜습니다.'
       : !alive(herb) ? '약초사가 쓰러졌습니다. 후위로 파고든 적을 더 빨리 막아야 합니다.'
         : '제한 시간 안에 고블린을 모두 처치하지 못했습니다.';
     return { frames, events, casts, success, summary };
   }
 
-  return { initial, train, simulate, skills };
+  return { initial, train, simulate, skills, cooldown };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = Engine;

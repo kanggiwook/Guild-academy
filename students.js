@@ -1,7 +1,9 @@
 // Student IDs are positions in a class. Only old saves use IDs as sprite indices.
 const Students = (() => {
   const engine = typeof module === 'undefined' ? Engine : require('./engine.js');
-  const keys = ['sword', 'spear', 'bow'];
+  const keys = Object.keys(engine.initial());
+  const oldKeys = keys.slice(0, 3);
+  const addedKeys = keys.slice(3);
   const grades = ['S', 'A', 'B', 'C'];
   const origins = [
     '용병단 견습생', '숲지기의 딸', '항구의 심부름꾼', '탑의 서고지기',
@@ -24,12 +26,26 @@ const Students = (() => {
     '물푸레 숲 버섯 채집꾼', '황금 벌판 종자 감별사', '성문 자물쇠 장인', '별지도 인쇄소 견습생'
   ];
 
-  const bestOf = stats => keys.reduce((a,b) => stats[a] > stats[b] ? a : b);
-  function tuition(level, grade) {
+  const bestOf = stats => Object.keys(stats).reduce((a,b) => stats[a] > stats[b] ? a : b);
+  const tuition = level => 70 + 10 * (level - 9);
+  function oldTuition(level, grade) {
     return 70 + 5 * (level - 11) + (grade === 'S' ? 30 : grade === 'A' ? 15 : 5);
   }
-  const byWeapon = list => ({ sword: list[0], spear: list[1], bow: list[2] });
+  const byWeapon = list => Object.fromEntries(list.map((value, i) => [keys[i], value]));
   const genderFor = index => index % 2 ? 'female' : 'male';
+
+  // Old saves have no seed for the five additional weapons. Rotate only the new entries
+  // so that imported students keep their best weapon, training record and admission cost.
+  function upgrade(s) {
+    if (!s?.stats || !s.aptitude || addedKeys.some(k => Object.hasOwn(s.stats,k) || Object.hasOwn(s.aptitude,k))) return s;
+    const stats = { ...s.stats }, aptitude = { ...s.aptitude };
+    const offset = s.id + (s.look?.colors ?? 0);
+    for (const [i, key] of addedKeys.entries()) {
+      stats[key] = [6,5,4,7,3][(offset + i) % 5];
+      aptitude[key] = ['A','B','C','B','A'][(offset + i) % 5];
+    }
+    return { ...s, stats, aptitude };
+  }
 
   // v0.3 saves store a numeric ID in place of a full profile.
   const legacyNames = ('레온 리아 카이 루나 자이드 로제 테오 유리 로빈 셀린 이안 하나 '+
@@ -39,11 +55,11 @@ const Students = (() => {
   const all = legacyNames.map((name, id) => {
     const start = id === 0 ? [14,4,2] : [5+id%3, 7+(id*3)%5, 11+(id*5)%4];
     const ranks = id === 0 ? ['C','S','A'] : ['S','A',id%2?'C':'B'];
-    const stats = byWeapon(keys.map((_,i) => start[(i+id+Math.floor(id/6))%3]));
-    const aptitude = byWeapon(keys.map((_,i) => ranks[(i+Math.floor(id/3))%3]));
+    const stats = byWeapon(oldKeys.map((_,i) => start[(i+id+Math.floor(id/6))%3]));
+    const aptitude = byWeapon(oldKeys.map((_,i) => ranks[(i+Math.floor(id/3))%3]));
     const best = bestOf(stats);
-    return {id, name, origin:origins[id%24], gender:genderFor(id), stats, aptitude, best,
-      cost:tuition(stats[best], aptitude[best])};
+    return upgrade({id, name, origin:origins[id%24], gender:genderFor(id), stats, aptitude, best,
+      cost:oldTuition(stats[best], aptitude[best])});
   });
 
   // Each stem has its own set of endings so that generated names read naturally in Korean.
@@ -92,8 +108,13 @@ const Students = (() => {
     ['승부욕 · 검술 훈련 +0.2', w => w === 'sword' ? 0.2 : 0],
     ['침착함 · 창술 훈련 +0.2', w => w === 'spear' ? 0.2 : 0],
     ['집중력 · 궁술 훈련 +0.2', w => w === 'bow' ? 0.2 : 0],
+    ['민첩함 · 단검 훈련 +0.2', w => w === 'dagger' ? 0.2 : 0],
+    ['대담함 · 도끼 훈련 +0.2', w => w === 'axe' ? 0.2 : 0],
+    ['뚝심 · 망치 훈련 +0.2', w => w === 'hammer' ? 0.2 : 0],
+    ['책임감 · 방패 훈련 +0.2', w => w === 'shield' ? 0.2 : 0],
+    ['유연함 · 지팡이 훈련 +0.2', w => w === 'staff' ? 0.2 : 0],
     ['끈기 · 같은 무기 연속 훈련 +0.2', (w,i,p) => p[i-1] === w ? 0.2 : 0],
-    ['호기심 · 훈련 무기 변경 시 +0.3', (w,i,p) => i > 0 && p[i-1] !== w ? 0.3 : 0],
+    ['호기심 · 훈련 무기 변경 시 +0.3', (w,i,p) => keys.includes(p[i-1]) && p[i-1] !== w ? 0.3 : 0],
     ['적응력 · 무기별 첫 훈련 +0.3', (w,i,p) => p.indexOf(w) === i ? 0.3 : 0],
     ['열정 · 첫 2주 훈련 +0.2', (_,i) => i < 2 ? 0.2 : 0],
     ['대기만성 · 3주 차부터 +0.2', (_,i) => i >= 2 ? 0.2 : 0],
@@ -103,13 +124,28 @@ const Students = (() => {
     ['자신감 · 주특기 훈련 +0.2', (w,i,p,level,s) => w === s.best ? 0.2 : 0]
   ]);
 
-  function train(student, plan) {
+  function lesson(student, stats, plan, i) {
+    const w = plan[i];
+    if (!keys.includes(w)) return stats;
+    const next = engine.train(stats, w, student.aptitude[w]);
     const bonus = traits.get(student.trait);
-    return plan.reduce((stats, w, i) => {
-      const next = engine.train(stats, w, student.aptitude[w]);
-      if (bonus) next[w] = Math.round((next[w] + bonus(w, i, plan, stats[w], student)) * 10) / 10;
-      return next;
-    }, student.stats);
+    if (bonus) next[w] = Math.round((next[w] + bonus(w, i, plan, stats[w], student)) * 10) / 10;
+    return next;
+  }
+
+  function train(profile, plan) {
+    const student = upgrade(profile);
+    return plan.reduce((stats, _, i) => lesson(student, stats, plan, i), student.stats);
+  }
+
+  // The calendar may already have applied fatigue, injuries or a teacher's bonus.
+  // Use its current levels for the soft cap and the prior lessons only for traits.
+  function gain(profile, stats, past, w) {
+    if (!keys.includes(w)) return 0;
+    const student = upgrade(profile);
+    const current = { ...student.stats, ...stats };
+    const next = lesson(student, current, [...past, w], past.length);
+    return Math.round((next[w] - current[w]) * 10) / 10;
   }
 
   function generate(seed) {
@@ -144,7 +180,8 @@ const Students = (() => {
     const rolls=[],used=new Set(),kinds=[...traits.keys()];
     while(rolls.length<ids.length){
       const top=rolls.length<8?9:9+random(6);
-      const levels=shuffle([top,5+random(4),2+random(3)]);
+      const levels=shuffle([top,5+random(4),5+random(4),5+random(4),
+        2+random(3),2+random(3),2+random(3),2+random(3)]);
       const key=levels.join('/');
       if(used.has(key))continue;
       used.add(key);rolls.push(levels);
@@ -153,11 +190,11 @@ const Students = (() => {
     return ids.map(id => {
       const head = heads[id], parity = head % 2;
       const stats = byWeapon(profiles[id]);
-      const aptitude = byWeapon(shuffle(['S', 'A', random(2) ? 'B' : 'C']));
+      const aptitude = byWeapon(shuffle([...grades, ...grades]));
       const best = bestOf(stats);
       return {
         id, name: names[parity].pop(), origin: backgrounds[id], gender: genderFor(head),
-        stats, aptitude, best, cost: tuition(stats[best], aptitude[best]), trait: kinds[random(kinds.length)],
+        stats, aptitude, best, cost: tuition(stats[best]), trait: kinds[random(kinds.length)],
         look: { head, body: bodies[parity].pop(), colors: 1 + random(65535), gear: random(8) }
       };
     });
@@ -168,19 +205,27 @@ const Students = (() => {
     Object.keys(x).length === fields.length && fields.every(key => Object.hasOwn(x, key));
   const fields = ['id','name','origin','gender','stats','aptitude','best','cost','trait','look'];
   function valid(s) {
-    if (!record(s, fields) || !integer(s.id, 0, 71) || !record(s.look, ['head','body','colors','gear']) ||
-        !record(s.stats, keys) || !record(s.aptitude, keys)) return false;
+    if (!record(s, fields) || !integer(s.id, 0, 71) || !record(s.look, ['head','body','colors','gear'])) return false;
+    const schema = record(s.stats, oldKeys) ? oldKeys : keys;
+    if (!record(s.stats, schema) || !record(s.aptitude, schema)) return false;
     const { head, body, colors, gear } = s.look;
     const levels = Object.values(s.stats);
     if (!levels.every(Number.isInteger)) return false;
     levels.sort((a,b) => a - b);
     const ranks = Object.values(s.aptitude);
-    return integer(head, 0, 71) && integer(body, 0, 71) && head % 2 === body % 2 &&
+    const safe = integer(head, 0, 71) && integer(body, 0, 71) && head % 2 === body % 2 &&
       integer(colors, 1, 65535) && integer(gear, 0, 7) && s.gender === genderFor(head) &&
       typeof s.name === 'string' && /^[가-힣]{2,4}$/u.test(s.name) && origins.includes(s.origin) &&
-      traits.has(s.trait) && integer(levels[0], 2, 4) && integer(levels[1], 5, 8) && integer(levels[2], 9, 14) &&
-      ranks.every(r => grades.includes(r)) && ranks.includes('S') && ranks.includes('A') && new Set(ranks).size === 3 &&
-      s.best === bestOf(s.stats) && s.cost === tuition(s.stats[s.best], s.aptitude[s.best]);
+      traits.has(s.trait) && integer(levels[0], 2, 4) && integer(levels.at(-2), 5, 8) && integer(levels.at(-1), 9, 14) &&
+      ranks.every(r => grades.includes(r)) && ranks.includes('S') && ranks.includes('A') && new Set(ranks).size >= 3 &&
+      s.best === bestOf(s.stats);
+    if (!safe) return false;
+    if (schema === keys && s.cost === tuition(s.stats[s.best])) return true;
+    // Only migrated profiles retain the original fee, even after a second save.
+    if (!oldKeys.includes(s.best) || s.cost !== oldTuition(s.stats[s.best], s.aptitude[s.best])) return false;
+    if (schema === oldKeys) return true;
+    const migrated = upgrade({id:s.id, look:s.look, stats:{}, aptitude:{}});
+    return addedKeys.every(k => s.stats[k] === migrated.stats[k] && s.aptitude[k] === migrated.aptitude[k]);
   }
 
   function eligible(ids, roster = all) {
@@ -188,6 +233,6 @@ const Students = (() => {
       Array.from(ids).every(i => integer(i, 0, roster.length - 1) && roster[i]?.id === i && integer(roster[i].cost, 1, 300)) &&
       ids.reduce((n,i) => n + roster[i].cost, 0) <= 300;
   }
-  return { all, keys, grades, generate, train, eligible, valid };
+  return { all, keys, grades, generate, train, gain, eligible, valid, upgrade };
 })();
 if (typeof module !== 'undefined') module.exports = Students;

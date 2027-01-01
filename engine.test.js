@@ -3,11 +3,12 @@ const assert = require('node:assert/strict');
 const Engine = require('./engine.js');
 
 const weapons = ['sword', 'spear', 'bow'];
+const allWeapons = [...weapons, 'dagger', 'axe', 'hammer', 'shield', 'staff'];
 const tactics = ['guard', 'front'];
 
 test('개별 훈련은 선택한 숙련도만 올리고 원본을 보존한다', () => {
   const initial = Object.freeze(Engine.initial());
-  assert.deepEqual(initial, { sword: 14, spear: 4, bow: 2 });
+  assert.deepEqual(initial, { sword: 14, spear: 4, bow: 2, dagger: 6, axe: 5, hammer: 4, shield: 7, staff: 3 });
   const expected = { sword: 15.6, spear: 10, bow: 7.2 };
   for (const weapon of weapons) {
     let stats = initial;
@@ -201,19 +202,20 @@ test('문자열 적성만 기본값을 덮어쓰며 reduce의 인덱스는 무�
   assert.equal(Engine.train({ sword: 14 }, 'sword', 'B').sword, 14.5);
 });
 
-test('도감 순서, 속성, 이름, 시각 효과가 168개 기술과 일치한다', () => {
+test('230개 기술은 기존 도감 168칸을 유지하고 검술 2개와 새 무기별 12개씩 추가한다', () => {
   const elements = [...weapons, 'fire', 'ice', 'storm', 'earth', 'wind', 'light', 'shadow', 'nature'];
   const skills = Engine.skills;
   assert.deepEqual(skills.map(s => s.element),
-    elements.flatMap(key => Array(weapons.includes(key) ? 24 : 12).fill(key)));
-  for (const key of ['id', 'name', 'desc']) assert.equal(new Set(skills.map(s => s[key])).size, 168);
-  for (const element of elements) {
+    [...elements.flatMap(key => Array(weapons.includes(key) ? 24 : 12).fill(key)),
+      'sword','sword', ...allWeapons.slice(3).flatMap(key => Array(12).fill(key))]);
+  for (const key of ['id', 'name', 'desc']) assert.equal(new Set(skills.map(s => s[key])).size, 230);
+  for (const element of [...elements, ...allWeapons.slice(3)]) {
     const page = skills.filter(s => s.element === element);
     const old = original.filter(s => s.element === element);
     assert.deepEqual(page.slice(0, old.length), old);
     assert.equal(new Set(page.map(s => s.hue)).size, 1);
     for (const s of page) {
-      assert.equal(s.group, weapons.includes(element) ? element : 'magic');
+      assert.equal(s.group, allWeapons.includes(element) ? element : 'magic');
       assert.match(s.id, /^[a-zA-Z]+$/);
       assert.match(s.name, /[가-힣]/);
       assert.match(s.hue, /^#[a-f0-9]{6}$/i);
@@ -223,7 +225,7 @@ test('도감 순서, 속성, 이름, 시각 효과가 168개 기술과 일치한
   }
 });
 
-test('신규 144개 기술이 각각 발동하고 피해와 후속 효과가 실제 전황을 바꾼다', () => {
+test('조합형 206개 기술이 각각 발동하고 피해와 후속 효과가 실제 전황을 바꾼다', () => {
   const signatures = new Set();
   for (const s of Engine.skills.filter(s => s.id !== s.fx)) {
     const magic = s.group === 'magic';
@@ -249,7 +251,7 @@ test('신규 144개 기술이 각각 발동하고 피해와 후속 효과가 실
       return [e.tick, e.from, e.to, e.damage, e.heal, target.status, target.x, target.y];
     })));
   }
-  assert.equal(signatures.size, 144);
+  assert.equal(signatures.size, 206);
 });
 
 test('속박과 지속 피해가 동시에 적용되고 예약된 회복은 생존 아군에게만 들어간다', () => {
@@ -265,4 +267,67 @@ test('속박과 지속 피해가 동시에 적용되고 예약된 회복은 생�
   const heals = regen.events.filter(e => e.skill === 'nectar' && e.heal);
   assert.ok(heals.length);
   for (const e of heals) assert.ok(regen.frames[e.tick - 1].find(u => u.id === e.to).hp > 0);
+});
+
+test('배치와 성장 보정은 기존 수로 전투의 기본값을 유지하며 허용 범위에서 적용된다', () => {
+  const run = options => Engine.simulate(Engine.initial(), 'sword', 'guard', ['jab', 'chain'], 'normal', options);
+  const base = run();
+  assert.deepEqual(base, run({ mission:'canal', stance:'standard', magic:0, mentor:0, hp:0, power:0, speed:0, haste:0 }));
+  assert.equal(run({ stance:'front' }).frames[0][0].x, 202);
+  const rear = run({ stance:'rear', hp:-100, speed:-1 });
+  assert.equal(rear.frames[0][0].x, 76);
+  assert.equal(rear.frames[0][0].maxHp, 75);
+  assert.ok(rear.frames[1][0].x - 76 < base.frames[1][0].x - 112);
+  const high = run({ mentor:3, magic:8, hp:35, power:8, speed:1.2, haste:2 });
+  assert.deepEqual(high, run({ mentor:4, magic:9, hp:99, power:9, speed:2, haste:3 }));
+  assert.deepEqual(high.frames[0].slice(0, 2).map(u => u.maxHp), [135,156]);
+  assert.ok(high.frames[1][0].x > base.frames[1][0].x);
+  const hits = (r, id) => r.events.filter(e => e.from === id && !e.skill);
+  const interval = a => a[1].tick - a[0].tick;
+  assert.equal(hits(high, 'vet')[0].damage - hits(base, 'vet')[0].damage, 3);
+  assert.equal(hits(high, 'leon')[0].damage - hits(base, 'leon')[0].damage, 8);
+  assert.equal(interval(hits(base, 'leon')) - interval(hits(high, 'leon')), 2);
+  assert.equal(Engine.cooldown('chain', 8), 4.8);
+  assert.equal(Engine.cooldown(Engine.skills.find(s => s.id === 'jab'), 8), Engine.cooldown('jab'));
+  assert.equal(interval(high.casts.filter(c => c.skill === 'chain')), 48);
+});
+
+test('유적의 연격, 산길의 밀치기, 성채의 교대 사격과 격노가 전투에 반영된다', () => {
+  const run = mission => Engine.simulate({shield:12}, 'shield', 'front', ['bash','mend'], 'normal', {mission});
+  const [canal, ruins, pass, citadel] = ['canal','ruins','pass','citadel'].map(run);
+  const attacks = (r, from) => r.events.filter(e => e.from === from);
+  const pair = attacks(ruins, 'g3');
+  assert.equal(pair[1].tick - pair[0].tick, 4);
+  assert.equal(pair[0].to, 'leon');
+  assert.equal(attacks(ruins, 'g2')[0].to, 'herb');
+  const shove = attacks(pass, 'g1')[0];
+  assert.equal(shove.to, 'vet');
+  assert.ok(pass.frames[shove.tick][1].x < pass.frames[shove.tick-1][1].x - 10);
+  assert.equal(attacks(pass, 'g2')[0].to, 'leon');
+  assert.ok(attacks(pass, 'g3')[0].tick < attacks(canal, 'g3')[0].tick);
+  const arrows = attacks(citadel, 'g2');
+  assert.deepEqual(arrows.slice(0,4).map(e => e.to), ['herb','vet','herb','vet']);
+  assert.ok(citadel.frames.some(f => f.some(u => u.status === '격노')));
+  assert.ok(arrows.at(-1).tick - arrows.at(-2).tick < arrows[1].tick - arrows[0].tick);
+  assert.deepEqual([...new Set(attacks(citadel, 'g3').map(e => e.to))], ['herb','leon']);
+});
+
+test('상급 임무는 24초 안에 학생과 약초사가 생존하고 적이 전멸해야 통과한다', () => {
+  for (const mission of ['ruins','pass','citadel']) {
+    for (const w of allWeapons) {
+      const move = Engine.skills.find(s => s.group === w).id;
+      for (const level of [4, 25]) {
+        const r = Engine.simulate({[w]:level}, w, 'guard', [move,'chain'], 'normal', {mission});
+        const last = r.frames.at(-1);
+        assert.ok(r.frames.length <= 241);
+        assert.equal(r.success, last[0].hp > 0 && last[2].hp > 0 && last.slice(3).every(u => !u.hp));
+      }
+    }
+  }
+  const loss = Engine.simulate({dagger:4}, 'dagger', 'guard', ['knifeRush','chain'], 'normal', {mission:'ruins',hp:-25});
+  assert.equal(loss.frames.at(-1)[0].hp, 0);
+  assert.equal(loss.success, false);
+  assert.ok(loss.frames.at(-1)[2].hp > 0);
+  const win = Engine.simulate({bow:12}, 'bow', 'guard', ['hawk','squall'], 'normal', {mission:'citadel',stance:'front'});
+  assert.ok(win.success);
 });

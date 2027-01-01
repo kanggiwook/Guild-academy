@@ -52,9 +52,9 @@ function rollApplicants(){
   seed=crypto.getRandomValues(new Uint32Array(1))[0];
   applicants=Students.generate(seed);
 }
-function enrolled(id){return (school.roster??Students.all)[id]}
+function enrolled(id){return Students.upgrade((school.roster??Students.all)[id])}
 function show(id){
-  for(const screen of ['titleScreen','arrival','recruit','campus'])$('#'+screen).hidden=screen!==id;
+  for(const screen of ['titleScreen','arrival','recruit','campus','office'])$('#'+screen).hidden=screen!==id;
   document.body.dataset.screen=id==='titleScreen'?'title':id;
   window.scrollTo(0,0);
 }
@@ -74,7 +74,11 @@ function validClass(c){
     });
 }
 let school=readData(academyKey);
+if(school?.training)for(const t of Object.values(school.training))if(t?.equipped)t.equipped={...defaults,...t.equipped};
 if(!validClass(school))school=null;
+if(school&&!school.year)Year.begin(school);
+let continuing=false;
+for(const w of Students.keys.slice(3))$('#sort').add(new Option(weapons[w][0]+' 높은 순',w));
 let selected=[], page=0, draftName='', replayOnly=false;
 function title(){
   rollApplicants();
@@ -84,12 +88,12 @@ function title(){
   show('titleScreen');
 }
 document.querySelectorAll('.backTitle').forEach(b=>b.onclick=title);
-$('#continue').onclick=()=>enter(school.active);
+$('#continue').onclick=office;
 $('#start').onclick=()=>{
-  selected=[];page=0;$('#academyName').value='여명';$('#sort').value='default';
+  continuing=false;$('#intakeNo').textContent='제1기 입학 전형';selected=[];page=0;$('#academyName').value='여명';$('#sort').value='default';
   show('arrival');
 };
-$('#toLetter').onclick=()=>show('arrival');
+$('#toLetter').onclick=()=>continuing?office():show('arrival');
 $('#academyName').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)$('#found').click()};
 $('#found').onclick=()=>{
   draftName=$('#academyName').value.trim().slice(0,12)||'여명';
@@ -109,12 +113,12 @@ $('#reroll').onclick=()=>{
 const budget=()=>300-selected.reduce((total,id)=>total+applicants[id].cost,0);
 function candidateCard(s){
   const active=selected.includes(s.id);
-  const measure=Students.keys.map(k=>'<span>'+weapons[k][0]+'<em>'+s.stats[k]+'<i class="r'+s.aptitude[k]+'">'+s.aptitude[k]+'</i></em></span>').join('');
+  const measure=Students.keys.map(k=>'<span>'+weapons[k][2]+'<em>'+s.stats[k]+'</em></span>').join('');
   const tone=['#644039','#254c59','#363764','#5c385b','#344d39','#754232'][s.id%6];
-  return '<button class="candidate" aria-pressed="'+active+'" data-id="'+s.id+'">'+
+  return '<div class="candidateWrap"><button class="candidate"  aria-pressed="'+active+'" data-id="'+s.id+'">'+
     '<div class="studentArt" style="--tone:'+tone+'">'+figure(s,s.best)+'</div>'+
     '<mark>'+s.cost+' G</mark><b class="identity">'+s.name+'</b><small>'+s.origin+'</small><small class="temperament">'+s.trait+'</small>'+
-    '<div class="measure">'+measure+'</div></button>';
+    '<div class="measure">'+measure+'</div></button><button class="scout" data-scout="'+s.id+'">능력치 상세</button></div>';
 }
 function choose(id){
   if(selected.includes(id))selected=selected.filter(i=>i!==id);
@@ -136,10 +140,19 @@ function renderCandidates(){
     if(!s)return '<div class="selection empty">+　학생 선택</div>';
     return '<button class="selection" data-id="'+s.id+'" aria-label="'+s.name+' 제외">'+figure(s)+'<span>'+s.name+'<small>'+s.cost+' G</small></span>'+icon('close')+'</button>';
   }).join('');
-  $('#advice').textContent=selected.length===3?'입학을 확정하면 첫 번째 학생부터 훈련을 시작합니다.':
-    budget()<Math.min(...rows.filter(s=>!selected.includes(s.id)).map(s=>s.cost))?'남은 금액으로는 선발이 어려워요. 명단을 조정하세요.':'숫자는 지금의 숙련도예요. 적성이 S에 가까울수록 더 빨리 배웁니다.';
+  $('#advice').textContent=selected.length===3?'입학을 확정하면 세 학생의 1년 계획을 세웁니다.':
+    budget()<Math.min(...rows.filter(s=>!selected.includes(s.id)).map(s=>s.cost))?'남은 금액으로는 선발이 어려워요. 명단을 조정하세요.':'숫자는 현재 숙련도입니다. 적성과 재능은 입학 후 수업에서 관찰하세요.';
   $('#admit').disabled=!Students.eligible(selected,applicants);
   document.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>choose(Number(b.dataset.id)));
+  listen('[data-scout]',({scout})=>{
+    const s=applicants[+scout];
+    const p=Year.profile(s);
+    wide(s.name+' · 입학 평가','<div class="sheetIntro">'+figure(s,s.best)+'<div><b>'+s.origin+' · '+s.cost+' G</b><p>'+s.trait+'</p><small>입학 전공　'+subjectName(s.best)+'</small></div></div>'+
+      attributes(p)+'<p>기초 능력은 20점 만점입니다. 적성과 재능은 수업과 실습에서 확인합니다.</p>'+
+      '<div class="grades">'+Students.keys.map(k=>'<div>'+weaponIcon(k)+subjectName(k)+' <b>'+s.stats[k]+'</b></div>').join('')+'</div>'+
+      '<button class="primary" id="pickStudent">'+(selected.includes(s.id)?'명단에서 제외':'입학 명단에 추가')+'</button>');
+    $('#pickStudent').onclick=()=>{modal.close();choose(s.id)};
+  });
   paintFigures();
   const pages=Math.ceil(rows.length/8);
   $('#pageNo').textContent=(page+1)+' / '+pages;
@@ -158,11 +171,16 @@ function admit(){
   for(const id of selected)training[id]={
     choice:applicants[id].best,plan:[],tactic:'guard',difficulty:'normal',equipped:{...defaults},attempts:0,wins:0
   };
+  const career=continuing?school.career:null;
+  if(career){
+    career.cohort++;
+    career.gold+=budget()-300+(career.supply<Year.target?300:0);
+  }
   school={name:draftName,roster:applicants,seed,ids:selected.slice(),training,active:selected[0],key:Date.now()};
-  enter(school.active);tone(640);
+  Year.begin(school,career);continuing=false;office();tone(640);
 }
 $('#admit').onclick=()=>{
-  if(!school){admit();return}
+  if(!school||continuing){admit();return}
   popup('새 기수를 시작할까요?','<p>지금 입학을 확정하면 이전 아카데미의 자동 저장을 교체합니다. 실습 기록은 유지됩니다.</p><button class="primary" id="replaceSchool">새 게임 확정</button>');
   $('#replaceSchool').onclick=()=>{modal.close();admit()};
 };
@@ -170,7 +188,8 @@ function restoreEquipment(saved){
   for(const group of Object.keys(defaults))equipped[group]=saved[group];
 }
 function enter(id){
-  replayOnly=false;
+  if(school.year.signing)return office();
+  replayOnly=false;playOptions=null;
   schoolName(school.name);
   school.active=id;
   student=enrolled(id);
@@ -180,7 +199,7 @@ function enter(id){
   show('campus');prepare();
 }
 function syncStudent(){
-  $('#reset').ariaLabel=replayOnly?'훈련장으로 돌아가기':'처음부터 다시 시작';
+  $('#reset').ariaLabel=replayOnly?'실습 준비로 돌아가기':'장비와 전술 초기화';
   $('#reset').title=$('#reset').ariaLabel;
   names.leon=student.name;
   $('.avatar').innerHTML=figure(student);
@@ -195,10 +214,11 @@ function syncStudent(){
   renderClass();
 }
 function renderClass(){
+  $('.classBar b').textContent='제'+school.career.cohort+'기 · '+(school.year.week+1)+'주 차';
   $('#classList').innerHTML=school.ids.map(id=>{
     const t=school.training[id];
     return '<button data-student="'+id+'" aria-pressed="'+(!replayOnly&&id===student.id)+'">'+figure(enrolled(id))+'<span>'+enrolled(id).name+
-      '<small>'+(t.wins?'✓ 통과':t.plan.length+' / 4주')+'</small></span></button>';
+      '<small>'+(Year.passed(school.year.people[id])+' / 4 통과')+'</small></span></button>';
   }).join('');
   paintFigures();
   document.querySelectorAll('[data-student]').forEach(b=>b.onclick=()=>{
@@ -211,16 +231,9 @@ function renderClass(){
 function markAttempt(success){
   const t=school.training[student.id];
   t.attempts++;if(success)t.wins++;
+  Year.record(school,student.id,success,resultData(battle).damage);
   storeData(academyKey,school);renderClass();
 }
-$('#progress').onclick=()=>{
-  const count=school.ids.filter(i=>school.training[i].wins>0).length;
-  popup('첫 달 성적표','<p>'+(count===3?'세 명 모두 수로 실습을 통과했습니다. 첫 기수의 훈련 목표를 달성했어요.':'학생마다 한 번씩 호위에 성공하세요.　'+count+' / 3명')+'</p>'+
-    school.ids.map(id=>{
-      const t=school.training[id];
-      return '<div class="selection">'+figure(enrolled(id))+'<span>'+enrolled(id).name+'<small>'+t.plan.length+'주 훈련 · 실습 '+t.attempts+'회</small></span><b>'+(t.wins?'통과 '+t.wins+'회':'준비 중')+'</b></div>';
-    }).join(''));
-  paintFigures();
-};
+$('#progress').onclick=()=>studentSheet(school.active);
 title();
 requestAnimationFrame(loop);

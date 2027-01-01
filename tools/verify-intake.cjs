@@ -62,10 +62,16 @@ async function main() {
     step('48-student save compatibility');
     await page.reload();
     await click('#continue');
+    await click('[data-field="47"]');
     assert.equal(await at('#studentName').innerText(), '소피');
     const sophie = await state();
-    assert.deepEqual(sophie, { id: 47, choice: 'bow', plan: ['sword', 'bow'], tactic: 'front',
-      difficulty: 'hard', equipped: legacy.training[47].equipped, stats: { sword: 8.5, spear: 8, bow: 14.4 } });
+    assert.equal(Object.keys(sophie.stats).length,8);
+    assert.equal(Object.keys(sophie.equipped).length,9);
+    const original=(data,keys)=>Object.fromEntries(keys.map(k=>[k,data[k]]));
+    assert.deepEqual(original(sophie.equipped,Object.keys(legacy.training[47].equipped)),legacy.training[47].equipped);
+    assert.deepEqual(original(sophie.stats,['sword','spear','bow']),{ sword: 8.5, spear: 8, bow: 14.4 });
+    assert.deepEqual(original(sophie,['id','choice','plan','tactic','difficulty']),
+      { id:47, choice:'bow', plan:['sword','bow'], tactic:'front', difficulty:'hard' });
     await selectStudent(1);
     assert.equal(await at('#studentName').innerText(), '리아');
     assert.deepEqual((await state()).plan, ['spear']);
@@ -83,6 +89,11 @@ async function main() {
     await at('#academyName').fill('새벽 이슬');
     await click('#found');
     const firstRoll = await page.evaluate(() => applicants);
+    await at('[data-scout]').first().click();
+    assert.equal(await at('.attrGrid .line').count(),16);
+    assert.equal(await at('#content .grades > div').count(),8);
+    assert.doesNotMatch(await at('#content').innerText(),/[SABC] 확인|유망 추정|보통 추정/);
+    await click('#close');
     await click('#totalApplicants');
     await click('[data-try="bow"]');
     await click('[data-action="attack"]');
@@ -147,6 +158,12 @@ async function main() {
     assert.deepEqual((await read(classKey)).ids, ids);
     assert.deepEqual((await read(classKey)).roster,nextRoll);
     assert.equal((await read(classKey)).name, '새벽 이슬');
+    await click('[data-sheet="'+ids[0]+'"]');
+    assert.equal(await at('.grades > div').count(),8);
+    assert.equal(await at('.attrGrid .line').count(),16);
+    assert.ok((await at('.grades').innerText()).split('미관찰').length===9);
+    await click('#close');
+    await click('[data-field="'+ids[0]+'"]');
     for (const card of team) {
       await selectStudent(card.id);
       assert.equal(await at('#studentName').innerText(), card.name);
@@ -157,21 +174,22 @@ async function main() {
 
     step('four training weeks, weapon switch and student isolation');
     const training = ['sword', 'spear', 'bow', 'sword'];
-    for (const [i, key] of training.entries()) {
-      await weapon(key);
-      const before = await state();
-      await click('#next');
-      const after = await state();
-      assert.deepEqual(after.plan, training.slice(0, i + 1));
-      assert.ok(after.stats[key] > before.stats[key]);
-      for (const other of Object.keys(before.stats)) {
-        if (other !== key) assert.equal(after.stats[other], before.stats[other]);
-      }
-    }
+    const before=await state();
+    await click('#home');
+    await click('[data-plan="'+ids[0]+'"]');
+    for(const [i,key] of training.entries())await page.selectOption('[data-week="'+i+'"]',key);
+    await click('#savePlan');
+    await click('#four');await click('[data-option-id="0"]');await click('#ack');
+    const year=(await read(classKey)).year;
+    assert.equal(year.week,4);
+    assert.deepEqual(year.people[ids[0]].history.map(h=>h.what),training);
+    assert.ok(ids.every(id=>year.people[id].history.length===4));
+    for(const key of training)assert.ok(year.people[ids[0]].stats[key]>before.stats[key]);
+    await click('[data-field="'+ids[0]+'"]');
     await weapon('bow');
     const trained = await state();
     assert.equal(trained.choice, 'bow');
-    assert.deepEqual(trained.plan, training);
+    assert.deepEqual(trained.stats,year.people[ids[0]].stats);
     await selectStudent(ids[1]);
     assert.deepEqual((await state()).plan, []);
     await selectStudent(ids[0]);
@@ -202,6 +220,7 @@ async function main() {
     assert.equal(equippedState.equipped.magic, 'lotus');
     await page.reload();
     await click('#continue');
+    await click('[data-field="'+ids[0]+'"]');
     assert.deepEqual(await state(), equippedState);
 
     assert.equal(await avatar(),imageBefore);
@@ -225,7 +244,7 @@ async function main() {
     assert.equal(log.length, 2);
     assert.deepEqual(log[1], oldResult);
     assert.equal(log[0].student, ids[0]);
-    assert.deepEqual(log[0].plan, training);
+    assert.deepEqual(log[0].snapshot,trained.stats);
     assert.deepEqual(log[0].loadout, ['beacon', 'lotus']);
     await click('#replay');
     await page.waitForFunction(() => !paused && tick > 1);
@@ -253,6 +272,7 @@ async function main() {
     await click('#replaceSchool');
     await page.reload();
     await click('#continue');
+    await at('[data-field]').first().click();
     const savedTeam=await read(classKey);
     assert.notDeepEqual(savedTeam.roster,nextRoll);
     await click('#book');await click('[data-load="0"]');

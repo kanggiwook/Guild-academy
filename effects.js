@@ -22,7 +22,7 @@ const Effects = (() => {
     mend:'holy', aegis:'storm', nova:'frost', chain:'storm', haste:'jade', drain:'soul'
   };
   const elements = {
-    ice:'frost', wind:'jade', nature:'leaf'
+    ice:'frost', wind:'jade', nature:'leaf', dagger:'blood',axe:'fire',hammer:'earth',shield:'frost',staff:'jade'
   };
   const accents = {
     moon:'frost', tide:'jade', vamp:'soul', verdict:'light', sentinel:'sun',
@@ -337,7 +337,19 @@ const Effects = (() => {
     function weapon(seed) {
       const count=2+seed%3;
       const spin=seed%2?1:-1;
-      if(element==='sword') {
+      if(skill.id==='jab'){
+        ray(x+facing*18,y,angle,58,swing(t,5));
+      }else if(skill.id==='overhead'){
+        ray(x,y+14,PI/2,76,swing(t,9));
+      }else if(['wheel','vortex','cyclone','windmill'].includes(skill.id)){
+        for(let i=0;i<2;i++)blade(sx,sy+4,57+i*7,.32,0,t*10+i*PI,4,swing(t,7));
+      }else if(element==='hammer'||element==='shield'){
+        ring(x,y+17,12+hit*85,.28,0,tau,swing(t,6),2);
+        for(let i=0;i<6;i++){
+          const a=PI*(i+1)/7;
+          ray(x+cos(a)*hit*100,y+15-sin(a)*hit*85,-a,11,swing(t,5));
+        }
+      }else if(element==='sword'||element==='dagger'||element==='axe') {
         const crossing=['fang','scissor','shred','blitz'].includes(skill.id);
         for(let i=0;i<count;i++) {
           const dt=t-i*.09;
@@ -349,7 +361,7 @@ const Effects = (() => {
             blade(x,y,30+i*5,.8,seed,a,1.8,swing(dt,5));
           }
         }
-      } else if(element==='spear') {
+      } else if(element==='spear'||element==='staff') {
         if(skill.id==='hook' && t<.48) {
           const X=sx+(x-sx)*wind, Y=sy+(y-sy)*wind;
           const n=Math.max(1,round(Math.hypot(X-sx,Y-sy)/5));
@@ -449,7 +461,7 @@ const Effects = (() => {
         }
         break;
       case 'thrust':
-        for(let i=0;i<2;i++) {
+        for(let i=0;i<(skill.id==='jab'?1:2);i++) {
           const dt=t-i*.5, dy=i===0?-5:5;
           lance(x+6*i,y+dy,dt,11);
           lance(x,y+dy*2.5,dt-.035,4);

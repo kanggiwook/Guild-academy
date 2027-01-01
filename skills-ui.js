@@ -1,9 +1,14 @@
 // The same catalog and effect drawing routines serve training and combat.
-const skillGroups={sword:'검술',spear:'창술',bow:'궁술',magic:'공통 마법'};
+const skillGroups={...Object.fromEntries(Students.keys.map(w=>[w,weapons[w][0]])),magic:'공통 마법'};
 const elements={fire:'화염',ice:'냉기',storm:'번개',earth:'대지',wind:'바람',light:'빛',shadow:'암흑',nature:'자연'};
-let preview, demoStart;
+let preview, demoStart, slowDemo=false;
 function skillIcon(id){
   const i=Engine.skills.indexOf(skillById[id]);
+  if(i>=168){
+    const j=i-168;
+    return '<i class="skillArt moreArt" aria-hidden="true" style="background-position:'+
+      (j%8)*100/7+'% '+Math.floor(j/8)*100/7+'%"></i>';
+  }
   return '<i class="skillArt" aria-hidden="true" style="background-position:'+
     (i%12)*100/11+'% '+Math.floor(i/12)*100/13+'%"></i>';
 }
@@ -27,13 +32,25 @@ function openCatalog(group){
     Object.entries(elements).map(([id,name])=>'<button data-element="'+id+'">'+name+'</button>').join('')+
     '</div><div class="skillLayout"><div><div id="skillGrid"></div><div id="skillPages"></div></div>'+
     '<div class="skillDetail"><canvas id="demo" width="296" height="108" aria-label="스킬 시연"></canvas>'+
-    '<div id="skillInfo"></div></div></div>');
+    '<div class="line motionInfo"><span id="motionName"></span><button id="slow"></button></div>'+
+    '<div id="skillInfo" ></div></div></div>');
   document.querySelectorAll('[data-group]').forEach(b=>b.onclick=()=>showGroup(b.dataset.group));
   document.querySelectorAll('[data-element]').forEach(b=>b.onclick=()=>showGroup('magic',b.dataset.element));
+  const slow=$('#slow');
+  function resetDemo(){
+    slow.textContent=slowDemo?'느리게 ×0.4':'기본 ×1';
+    slow.setAttribute('aria-pressed',slowDemo);demoStart=performance.now();
+  }
+  slow.onclick=()=>{slowDemo=!slowDemo;resetDemo()};
+  resetDemo();
   showGroup(group);
 }
 function showGroup(group,element=skillById[equipped[group]].element,pageIndex){
   const items=Engine.skills.filter(s=>s.element===element);
+  if(group==='sword'){
+    const lead=['jab','overhead','wheel','cleave','rush','riposte','execute','flurry','rend'];
+    items.sort((a,b)=>(lead.indexOf(a.id)+1||99)-(lead.indexOf(b.id)+1||99));
+  }
   const current=items.findIndex(s=>s.id===equipped[group]);
   const page=pageIndex??Math.max(0,Math.floor(current/12));
   const entries=items.slice(page*12,page*12+12);
@@ -52,7 +69,9 @@ function showGroup(group,element=skillById[equipped[group]].element,pageIndex){
 function inspectSkill(id){
   preview=skillById[id];
   demoStart=performance.now();
-  const {name,desc,group,cd}=preview;
+  const {name,desc,group}=preview;
+  const cd=Engine.cooldown(preview,playOptions?.magic||0);
+  $('#motionName').textContent='동작 · '+Attack.name(preview);
   const swap=group!=='magic'&&group!==choice;
   document.querySelectorAll('[data-skill]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.skill===id));
   $('#skillInfo').innerHTML='<div class="line"><b>'+name+'</b><small>재사용 '+cd+'초 · 자동 발동</small></div>'+
@@ -70,11 +89,13 @@ function drawDemo(now){
   const c=canvas.getContext('2d');
   c.imageSmoothingEnabled=false;
   c.drawImage(sprites.canal,92,91,296,108,0,0,296,108);
-  const t=((now-demoStart)%2000)/1000-.65;
+  const hits=Attack.profile(preview).hits;
+  const cycle=Math.max(2100,hits.at(-1)+1550);
+  const t=((now-demoStart)*(slowDemo?.4:1)%cycle)/1000-.78;
   const {group,fx:id}=preview;
   const weapon=group==='magic'?choice:group;
   const aid=['banner','mend','aegis','haste','riposte'].includes(id);
-  const close=group==='sword'||id==='sweep';
+  const close=!['spear','bow','magic'].includes(group)||id==='sweep';
   const from={id:'leon',x:close?110:78,y:79};
   const to={id:aid?'vet':'g1',x:close?156:group==='spear'?158:198,y:76};
   let targets=[to];
@@ -92,14 +113,15 @@ function drawDemo(now){
   const focus=['aegis','banner','haste','riposte'].includes(id)?from:to;
   if(id==='riposte')targets=[from];
   if(id==='rush')from.x-=Math.round(52*Math.min(1,Math.max(0,-t*4)));
-  const attack=group==='magic'?Attack.spell(weapon,t*1000):Attack.sample(weapon,t*1000+Attack.flight(weapon,id));
+  const attack=Attack.motion(weapon,preview,t*1000);
+  const since=t*1000-(hits.findLast(ms=>ms<=t*1000)??Infinity);
   for(const u of entities){
     const pose=u===from&&attack?attack:Math.floor(now/350)%2;
     const enemy=u.id.startsWith('g');
-    const hit=enemy&&targets.includes(u)&&t>=0&&t<.18;
+    const hit=enemy&&targets.includes(u)&&since>=0&&since<180;
     c.save();
-    if(hit)c.translate(Math.round(4*Attack.recoil(t*1000)),0);
-    actor(c,u,weapon,enemy?-1:1,pose,hit&&t<.085);
+    if(hit)c.translate(Math.round(4*Attack.recoil(since)),0);
+    actor(c,u,weapon,enemy?-1:1,pose,hit&&since<85);
     c.restore();
   }
   if(t>=-.28&&t<=.8)Effects.draw(c,preview,from,focus,t,targets);
@@ -112,7 +134,7 @@ function updateCasts(idx){
   for(const btn of document.querySelectorAll('[data-cast]')){
     const skill=skillById[btn.dataset.cast];
     const cast=battle.casts.findLast(c=>c.skill===skill.id&&c.tick<=idx);
-    const left=cast?skill.cd-(idx-cast.tick)/10:0;
+    const left=cast?Engine.cooldown(skill,playOptions?.magic||0)-(idx-cast.tick)/10:0;
     btn.querySelector('strong').textContent=left>0?left.toFixed(1)+'초':'대기';
     btn.style.borderColor=left>skill.cd-1?skill.hue:'';
     btn.disabled=!cast;

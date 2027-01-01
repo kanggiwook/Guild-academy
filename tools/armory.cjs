@@ -5,7 +5,7 @@ const { writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const assert = require('node:assert/strict');
 const W=160, H=112;
-const atlas = new PNG({ width:8*W, height:4*H });
+const atlas = new PNG({ width:8*W, height:9*H });
 const ink=0x190f24, white=0xfffff8;
 const gold=[0x683036,0xad5324,0xef8e2b,0xffc558,0xfff2a5];
 const wood=[0x402036,0x683039,0x984834,0xc87542,0xffb060];
@@ -430,7 +430,223 @@ function bow(drawn=false) {
     line(leather[3],79,j-1,81,j);
   }
 }
-for(const [row,render] of [sword,spear,bow,()=>bow(true)].entries()) {
+// The second and fourth points of each outline define the shoulders of a knife.
+function dagger(){
+  grip();
+  const [d,m,b,h,f]=blade;
+  const edges=[
+    [87,52,96,52,108,56,97,60,87,60],
+    [87,53,96,52,108,46,104,54,98,59,87,60],
+    [87,52,93,50,103,53,110,56,102,60,96,58,94,61,87,60],
+    [87,54,99,50,108,56,99,62,87,58],
+    [87,53,92,52,97,54,101,51,110,51,107,56,100,56,95,60,87,59],
+    [87,53,99,54,112,56,99,58,87,59],
+    [87,51,94,54,99,52,109,56,98,60,94,58,87,61],
+    [87,51,102,51,109,53,103,56,107,60,94,59,87,62]
+  ][index];
+  const [X,Y]=edges.slice(4,6);
+  poly(d,...edges);
+  poly(b,87,56,...edges.slice(0,6));
+  line(f,...edges.slice(0,6));
+  line(m,...edges.slice(4));
+  line(h,88,56,96,55,X,Y);
+  if(index===1)line(f,98,59,104,54,108,46);
+  if(index===4||index===7)line(h,...edges.slice(4,10));
+  for(const s of [-1,1]){
+    const flare=[0,4,-3,3,-4,-5,2,4][index];
+    poly(trim[1],85,56,86+flare,56+7*s,89,56+5*s,90,56);
+    line(trim[3],86+flare,56+7*s,88,56+4*s,88,56);
+    if(index===6||index===2)line(h,88,56+4*s,98,56+8*s);
+    if(index===5)line(trim[2],86+flare,56+7*s,74,56+5*s,69,56);
+  }
+  gem(88,56,3);
+  gem(69,56,2);
+}
+function haft(end){
+  box(shaft[0],end,53,116,59);
+  box(shaft[2],end,54,115,57);
+  line(shaft[4],end,54,115,54);
+  line(shaft[3],end+3,55,109,55);
+  for(let i=69;i<89;i+=4) {
+    line(leather[0],i+3,54,i,58);
+    line(leather[3],i+4,54,i+1,58);
+  }
+  band(end,4,56,4);
+  band(67,2);
+  band(89,2);
+  band(100,3,56,4);
+  gem(end,56,3);
+}
+function axe(){
+  haft(58);
+  const [d,m,b,h,f]=blade;
+  for(const s of [1,-1]) {
+    const Y=n=>56+s*n;
+    const edge=[16,17,18,16,16,19,17,18][index];
+    const hook=[101,99,94,105,99,98,100,96][index];
+    if(s<0&&[0,2,3,4].includes(index)) {
+      const tip=[8,0,13,12,16][index];
+      poly(d,107,54,111,Y(tip),115,Y(tip),119,54);
+      poly(b,109,54,111,Y(tip),115,Y(tip),115,54);
+      line(f,111,Y(tip),115,Y(tip),117,53);
+      continue;
+    }
+    // Cutting edges flare from the central socket. The beard varies by forging.
+    poly(d,106,56,104,Y(8),hook,Y(edge-3),112,Y(edge),123,Y(edge-2),126,Y(8),119,Y(6),117,56);
+    poly(m,108,56,106,Y(9),hook+3,Y(edge-3),112,Y(edge-1),122,Y(edge-3),124,Y(8),115,Y(5));
+    poly(b,110,Y(4),108,Y(10),hook+4,Y(edge-4),115,Y(edge-5),121,Y(9));
+    poly(h,hook,Y(edge-3),111,Y(edge-3),121,Y(edge-5),126,Y(8),123,Y(edge-2),112,Y(edge));
+    line(f,hook,Y(edge-3),112,Y(edge),123,Y(edge-2),126,Y(8));
+    if(index===2||index===7) {
+      poly(d,112,Y(7),116,Y(9),115,Y(14),110,Y(9));
+      line(h,114,Y(9),114,Y(12));
+    } else if(index===3||index===6) {
+      poly(m,115,Y(5),131,Y(edge-4),122,Y(4));
+      line(f,131,Y(edge-4),122,Y(4),116,Y(4));
+    } else if(index===4) {
+      line(f,117,Y(10),110,Y(11),108,Y(9),111,Y(8));
+    }
+  }
+  if(index%2) {
+    poly(m,115,51,130,56,115,61);
+    line(h,115,51,129,56,116,56);
+  }
+  band(105,4,56,5);
+  gem(112,56,6);
+}
+function hammer(){
+  haft(59);
+  const [d,m,b,h,f]=blade;
+  const half=[10,9,11,8,9,12,9,11][index];
+  const center=113;
+  const left=center-half,right=center+half;
+  for(const s of [-1,1]){
+    const Y=n=>56+s*n;
+    const r=[13,12,15,13,12,14,13,14][index];
+    if(s<0&&[1,4,7].includes(index)) {
+      poly(d,left,56,right,56,right-3,Y(9),center,Y(17),left+3,Y(9));
+      line(f,center,Y(17),right-3,Y(9),right,56);
+      poly(b,left+4,Y(9),center,Y(17),center,Y(5));
+      continue;
+    }
+    const flare=[0,3,2,1,4,0,2,3][index];
+    poly(d,left,56,left,Y(7),left-flare,Y(r-3),left-flare,Y(r),right+flare,Y(r),right+flare,Y(r-3),right,Y(7),right,56);
+    poly(m,left+1,56,left+1,Y(7),left+3,Y(10),right-1,Y(10),right-1,56);
+    line(b,left+2,56,left+2,Y(8),right-1,Y(8));
+    line(h,right-2,56,right-2,Y(9));
+    line(trim[2],left,Y(7),right,Y(7));
+    line(h,left-flare,Y(r-2),right+flare,Y(r-2));
+    line(f,left-flare,Y(r),right+flare,Y(r));
+    if(index===6||index===2)for(const x of [left+2,center,right-2]){
+      poly(b,x-2,Y(r),x,Y(r+4),x+2,Y(r));
+      line(f,x,Y(r+4),x+2,Y(r));
+    }
+  }
+  if(index===3||index===5) {
+    for(const i of [-1,1])line(trim[3],left,56+i*5,right,56+i*5);
+    gem(125,56,4);
+  }
+  gem(center,56,6,trim,blade);
+  gem(center,56,3);
+}
+function disk(x,y,r,c){
+  for(let dy=-r;dy<=r;dy++){
+    const dx=Math.round(Math.sqrt(r*r-dy*dy));
+    box(c,x-dx,y+dy,x+dx,y+dy);
+  }
+}
+function shield(){
+  const [d,m,b,h,f]=blade;
+  // Kite, buckler, tower, leaf, scalloped, sunburst, octagon and dragon crest.
+  const halves=[
+    [0,-21,9,-17,16,-16,15,0,12,11,0,23],
+    [0,-18,7,-17,13,-13,17,-7,18,0,17,7,13,13,7,17,0,18],
+    [0,-21,13,-21,17,-17,17,17,13,21,0,21],
+    [0,-22,12,-15,16,-4,14,9,8,17,0,21],
+    [0,-19,17,-22,12,-11,18,-4,14,5,16,13,0,22],
+    [0,-23,6,-15,15,-16,14,-8,21,0,14,8,15,16,5,15,0,23],
+    [0,-20,10,-20,17,-12,17,12,10,20,0,20],
+    [0,-16,7,-15,18,-22,16,-7,19,0,13,9,0,23]
+  ][index];
+  for(const s of [-1,1]) {
+    const contour=k=>halves.map((a,i)=>Math.round(i%2?56+a*k:80+a*s*k));
+    poly(ink,...contour(1));
+    poly(s<0?trim[3]:trim[1],...contour(.95));
+    line(s<0?trim[4]:trim[2],...contour(.95));
+    poly(d,...contour(.81));
+    poly(s<0?b:m,...contour(.74));
+    line(s<0?h:b,...contour(.64));
+    if(index===2||index===6){
+      line(d,80+s*10,44,80+s*10,68);
+      for(const y of [41,71])gem(80+s*11,y,2);
+    } else if(index===1||index===5) {
+      for(const y of [-8,0,8])gem(80+s*(y?12:15),56+y,2);
+    } else {
+      line(h,80+s*9,49,80+s*8,58,80,68);
+    }
+    const x=80+s*10;
+    if(index===3||index===7){
+      poly(d,80,56,x,47,x,53,80,62);
+      line(f,80,56,x,47);
+    } else {
+      poly(trim[0],80,52,x,56,80,60);
+      line(trim[3],80,52,x,56);
+    }
+  }
+  poly(trim[1],80,42,83,55,80,70,77,55);
+  line(trim[4],80,43,80,66);
+  gem(80,56,7);
+  if(index===1||index===5)disk(80,56,3,trim[3]);
+  dot(white,79,55);
+}
+function staff(){
+  haft(41);
+  const [d,m,b,h,f]=blade;
+  const cx=121;
+  gem(46,56,4);
+  band(58,2);
+  band(106,3,56,5);
+  for(const s of [-1,1]) {
+    const Y=n=>56+s*n;
+    switch(index){
+      case 0:
+      case 1:
+      case 4:
+        poly(trim[1],107,56,112,Y(9),123,Y(12),131,Y(7),121,Y(9),113,Y(4));
+        line(trim[3],109,56,113,Y(8),124,Y(11),130,Y(8));
+        if(index===1)line(h,114,Y(8),118,Y(12),126,Y(14));
+        if(index===4)gem(125,Y(11),3);
+        break;
+      case 2:
+      case 5:
+        for(let a=0;a<3;a++){
+          const X=110+5*a,T=Y(8+3*a);
+          poly(m,117,56,X,T,X+5,T+3*s,126,56);
+          line(f,X,T,X+5,T+3*s);
+          line(h,X+3,T,X+3,Y(4));
+        }
+        break;
+      default:
+        poly(d,107,56,115,Y(10),124,Y(9),135,Y(14),130,Y(8),114,Y(4));
+        line(f,109,56,115,Y(10),124,Y(9),135,Y(14));
+        line(b,113,Y(6),126,Y(9));
+        gem(115,Y(8),3);
+    }
+  }
+  if([0,3,5,6].includes(index)) {
+    gem(cx,56,9);
+    poly(f,cx-2,54,cx,51,cx+3,56,cx,59);
+  } else {
+    disk(cx,56,8,trim[0]);
+    disk(cx,56,7,trim[3]);
+    disk(cx,56,6,m);
+    disk(cx+1,55,5,b);
+    disk(cx+2,54,3,h);
+    disk(cx+3,53,2,f);
+    dot(f,cx-3,59);
+  }
+}
+for(const [row,render] of [sword,spear,bow,dagger,axe,hammer,shield,staff,()=>bow(true)].entries()) {
   for(index=0;index<8;index++) {
     cell=new Uint32Array(W*H);
     [blade,trim,shaft]=themes[index];

@@ -3,9 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>길드 아카데미 · 제1기 입학식</title>
+  <title>길드 아카데미 · 원장의 1년</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="academy.css">
+  <link rel="stylesheet" href="year.css">
 </head>
 <body data-screen="title">
 <section id="titleScreen" aria-label="메인 메뉴">
@@ -20,7 +21,7 @@
     <button class="showGallery" data-icon="book">지원자 미리 보기</button>
     <button class="settingsButton" data-icon="gear">환경 설정</button>
   </div>
-  <span class="version">v0.4.1</span>
+  <span class="version">v0.5.0</span>
 </section>
 <section id="arrival" hidden>
   <article>
@@ -28,7 +29,7 @@
     <small>왕립 모험가 길드 · 임명장</small>
     <h1>초대 원장께</h1>
     <p>지난 원정에서 많은 동료를 잃었습니다. 지금 우리에게 가장 절실한 일은 다음 세대의 모험가를 키우는 것입니다.</p>
-    <p>교관으로 오래 활약한 당신에게 새 아카데미를 맡깁니다. 길드가 지원한 <b>300 G</b>로 첫 제자 <b>세 명</b>을 선발하고, 4주 뒤 수로 호위 실습에 보내 주세요.</p>
+    <p>교관으로 오래 활약한 당신에게 새 아카데미를 맡깁니다. 길드가 지원한 <b>300 G</b>로 첫 제자 <b>세 명</b>을 선발하고, 한 해 동안 가르쳐 주세요. 분기마다 실전을 치르고 52주 차에 졸업합니다. 네 명이 우리 길드에 합류하면 독립을 보장하겠습니다.</p>
     <div class="signed">길드장 에드윈</div>
     <label for="academyName">아카데미 이름</label>
     <div class="nameField"><input id="academyName" maxlength="12" value="여명" autocomplete="off"><span>아카데미</span></div>
@@ -44,7 +45,7 @@
   </div>
   <div class="wrap recruitment">
     <div class="applicants">
-      <div class="line"><div><small>제1기 입학 전형</small><h1>신입생 영입</h1></div>
+      <div class="line"><div><small id="intakeNo">제1기 입학 전형</small><h1>신입생 영입</h1></div>
         <select id="sort" aria-label="지원자 정렬">
           <option value="default">접수 순</option><option value="sword">검술 높은 순</option><option value="spear">창술 높은 순</option><option value="bow">궁술 높은 순</option><option value="cost">지원금 낮은 순</option>
         </select>
@@ -62,16 +63,20 @@
     </div>
   </div>
 </section>
+<section id="office" hidden>
+<header><div class="wrap top"><button class="brand backTitle" data-icon="shield"><span class="schoolName"></span></button>
+<div class="officeNav"><button id="ledger" data-icon="book">졸업생 명부</button><button id="manage" data-icon="gear">학교 운영</button><button class="settingsButton" data-icon="sound" aria-label="환경 설정"></button></div></div></header>
+<div id="desk" class="wrap"></div></section>
 <div id="campus" hidden>
 <header><div class="wrap top">
   <button class="brand backTitle" aria-label="메인 화면으로"><svg viewBox="0 0 44 48" fill="none" aria-hidden="true"><path d="M22 2 41 9 39 30 22 45 5 30 3 9Z" stroke="#efbe70" stroke-width="2.5" fill="#222d47"/><path d="m22 7 3 9-3 18-3-18zM8 13l9 5 2 5-9-5zm2 8 9 5 1 5-8-6zm26-8-9 5-2 5 9-5zm-2 8-9 5-1 5 8-6z" fill="#ffda88"/></svg><div>길드 아카데미<small>GUILD ACADEMY</small></div></button>
-  <nav><button id="home" class="active" data-icon="swords">훈련장</button><button id="catalog" data-icon="spark">스킬 도감</button><button id="book" data-icon="book">실습 기록</button></nav>
+  <nav><button id="home" class="active" data-icon="swords">원장실</button><button id="catalog" data-icon="spark">스킬 도감</button><button id="book" data-icon="book">실습 기록</button></nav>
   <div class="tools"><button class="settingsButton" aria-label="환경 설정" data-icon="gear"></button><button id="sound" aria-label="소리 켜기"></button><button id="help" data-icon="help" aria-label="플레이 방법"></button></div>
 </div></header>
 <div class="wrap classBar">
   <div><small class="schoolName"></small><b>제1기 훈련생</b></div>
   <div id="classList"></div>
-  <button id="progress" data-icon="flag">첫 달 성적표</button>
+  <button id="progress" data-icon="flag">학생 기록부</button>
 </div>
 <main class="wrap">
   <section class="left">
@@ -108,7 +113,7 @@
       <div class="line"><h2 id="label"></h2><strong id="week"></strong></div>
       <div id="pips"></div>
       <div id="weaponList"></div>
-      <div id="hint"></div>
+      <div id="formation"></div><div id="hint"></div>
       <div class="actions"><button id="undo" aria-label="한 주 되돌리기" data-icon="undo"></button><button class="primary" id="next"></button></div>
     </div>
     <div id="report" hidden></div>
@@ -120,12 +125,16 @@
 <script src="engine.js"></script>
 <script src="effects.js"></script>
 <script src="students.js"></script>
+<script src="events.js"></script>
+<script src="year.js"></script>
+<script src="landscapes.js"></script>
 <script src="game.js"></script>
 <script src="appearance.js"></script>
 <script src="attack.js"></script>
 <script src="student-art.js"></script>
 <script src="skills-ui.js"></script>
 <script src="gallery.js"></script>
+<script src="office.js"></script>
 <script src="academy.js"></script>
 </body>
 </html>

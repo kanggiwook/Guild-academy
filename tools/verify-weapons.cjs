@@ -19,10 +19,12 @@ async function main(url) {
       gallery(0);
       await rosterReady;
       const atlas = sprites.armory, cells = new Map(), failures = new Map();
-      const counts = { direct: 0, right: 0, left: 0, card: 0, gallery: 0 };
+      const counts = { direct: 0, right: 0, left: 0, card: 0, gallery: 0, skill: 0 };
       const tile = new OffscreenCanvas(160,112).getContext('2d', {willReadFrequently:true});
       const stage = document.createElement('canvas').getContext('2d');
-      stage.translate(150,110);
+      stage.canvas.width=400;stage.canvas.height=250;
+      stage.translate(200,180);
+      if(atlas.naturalWidth!==1280||atlas.naturalHeight!==1008)throw Error('Invalid armory size');
       const cards = document.body.appendChild(document.createElement('div'));
       const nativeDraw = CanvasRenderingContext2D.prototype.drawImage;
       const fail = (key, info) => { if (!failures.has(key)) failures.set(key, info); };
@@ -51,7 +53,7 @@ async function main(url) {
           if (image !== atlas) return nativeDraw.call(this,image,...args);
           drawn = true;
           const [sx,sy,sw,sh,x,y,w,h] = args, m = this.getTransform();
-          const row = weapon === 'bow' && pulling ? 3 : Students.keys.indexOf(weapon);
+          const row = weapon === 'bow' && pulling ? 8 : Students.keys.indexOf(weapon);
           if (sx !== info.gear*160 || sy !== row*112 || sw !== 160 || sh !== 112)
             fail('incorrect weapon cell', {...info,sx,sy});
           const points = edges(sx,sy);
@@ -112,13 +114,31 @@ async function main(url) {
           }
         }
       }
+      // Include turns and full draws. Mirroring the character during an axial
+      // spin must also reverse the direction of the weapon in both world views.
+      for(const [i,skill] of Engine.skills.entries()){
+        student=applicants[i%applicants.length];
+        const weapon=skill.group==='magic'?Students.keys[i%Students.keys.length]:skill.group;
+        const p=Attack.profile(skill),lag=Attack.flight(skill.group,skill.fx);
+        const samples=[-p.windup*.8,-p.windup*.44,-p.windup*.24,-1,0,100];
+        for(const ms of samples){
+          const pose=Attack.motion(weapon,skill,ms-lag);
+          if(!pose)throw Error('Missing pose: '+skill.id);
+          const facing=Math.cos((pose.turn||0)*Math.PI/180)<0?-1:1;
+          for(const dir of [1,-1]){
+            const finish=inspect(stage,'skill',weapon,skill.id+' '+ms,dir*facing,pose.drawn);
+            actor(stage,{id:'leon',x:0,y:0},weapon,dir,pose,false);
+            finish();
+          }
+        }
+      }
       return {counts, failures:Object.fromEntries(failures)};
     });
     console.log(result.counts);
     assert.deepEqual(errors, []);
-    assert.deepEqual(result.counts, {direct:192, right:192, left:192, card:1728, gallery:1728*(8+38)});
+    assert.deepEqual(result.counts, {direct:512, right:512, left:512, card:4608, gallery:4608*(8+38), skill:230*6*2});
     assert.deepEqual(result.failures, {});
-    console.log('PASS: all 24 weapons, 8 poses and both directions');
+    console.log('PASS: all 64 weapons, 8 poses, 230 skills and both directions');
   } finally { await browser.close(); }
 }
 main(process.argv[2]).catch(error => { console.error(error); process.exitCode = 1; });

@@ -20,7 +20,7 @@ function paintFigures(){
 let showcase;
 function gallery(id){
   showcase={id,weapon:applicants[id].best,action:'idle'};
-  popup('지원자 미리 보기','<div class="collection"><div class="line"><span>제1기 지원자 · '+applicants.length+'명</span>'+
+  popup('지원자 미리 보기','<div class="collection"><div class="line"><span>지원자 · '+applicants.length+'명</span>'+
     '<div class="pager"><button aria-label="이전 명단" id="beforeBatch">‹</button><span id="batch"></span><button aria-label="다음 명단" id="afterBatch">›</button></div></div>'+
     '<div id="portraits"></div></div>'+
     '<div class="showcase"><div class="plinth"><canvas id="mannequin" width="200" height="132"></canvas></div>'+

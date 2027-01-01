@@ -1,0 +1,97 @@
+body[data-screen=office]::after{background:linear-gradient(#081223ad,#0e1426ef 470px,#0d111e)}
+#office .brand{font:700 19px/1.4 inherit;color:var(--gold);max-width:50%;overflow-wrap:anywhere}
+#office .brand svg{height:32px;width:32px}
+.officeNav,.term,.weekHead,.timePanel,.identityRow,.cardActions,.statusBar,.specialty,.sheetIntro,.planPreset,#formation,.offer,.recordRow,.grades>div{display:flex;align-items:center;gap:12px}
+.officeNav button,#guide{font-size:14px;padding:8px;color:#e3e7f6}
+#desk{max-width:1160px;padding:0 0 52px}
+.term,.weekHead,.timePanel,.specialty,.recordRow,.offer{justify-content:space-between}
+.term{padding:28px 0 18px;text-shadow:0 2px 6px #000}
+.term h1{font-size:34px;line-height:1.35}
+.term small,.timePanel small,.ending b{font-weight:700;color:var(--gold);font-size:15px}
+.term h1 span,.balance{font-size:16px;color:#ced9f0}
+.balance{text-align:right}.balance small{display:block}.balance b{font-size:21px;color:#fff}
+.seasons,.attrGrid,.grades,.scheduleGrid,.previewWeeks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.seasons>div{background:#151d31e8;position:relative;padding:13px 16px;color:#a6b3cc;border-radius:7px;overflow:hidden}
+.seasons span{float:right;font-size:13px}
+.seasons .now{color:var(--gold);background:#49392cde;box-shadow:0 0 0 1px #d0a869 inset}
+.seasons i{position:absolute;bottom:0;left:0;background:var(--mint);height:3px}
+.weekHead{margin:18px 0 10px}
+.pupils{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.pupil{padding:18px 19px;display:flex;flex-direction:column;gap:12px;background:linear-gradient(150deg,#26314b,#181f31 47%)}
+.identityRow{min-height:97px;gap:6px;margin:-7px -3px 0}
+.identityRow h2{font-size:22px;margin:1px 0}
+.identityRow small,.feedback,.sheetIntro small,.ledgerList small,.grades small,.previewWeeks small,.diary small,.decision small,.offer small,.recordRow small{font-size:12px;color:#b3c1da;display:block}
+.identityRow canvas,.sheetIntro canvas{width:40%;max-width:142px;image-rendering:pixelated}
+.statusBar{background:#101627;border-radius:7px;padding:9px 2px;font-size:13px;gap:0;color:#b6c2d9}
+.statusBar div{flex:1;text-align:center}.statusBar div+div{border-left:1px solid var(--border)}
+.statusBar b{color:#fff;margin-left:5px}.statusBar .danger{color:#fe8272}
+.specialty span,.lessonLabel{font-size:14px;color:var(--muted)}
+.lessonLabel strong,.attrGrid em,.specialty b{color:var(--mint)}
+.previewWeeks{gap:5px}
+.previewWeeks span{padding:7px 2px;background:#11182b;text-align:center;border-radius:6px;font-size:13px}
+.previewWeeks span:first-child{box-shadow:inset 0 0 0 1px #d9b570;color:#ffd895}
+.feedback{line-height:1.65;min-height:36px}
+.cardActions{margin-top:auto;gap:6px}
+.cardActions button,.offer,#slow{border-color:#435171;background:#232e49;padding:10px 4px;flex:1;font-size:14px}
+.cardActions button:last-child{color:var(--gold);border-color:#816947;background:#332b28}
+.offer{padding:9px 12px;flex:none}
+.timePanel{padding:18px 22px;margin-top:18px}
+.timePanel p,.terms,.ending p{color:#ccd6ec;font-size:14px;margin:4px 0 12px}
+.timePanel p{margin-bottom:0}
+.timePanel .primary{min-height:45px;padding:0 18px;font-size:15px;flex:none}
+.diary{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding-top:24px}
+.diary h2,.wide h2{font-size:16px;padding:4px 0 10px}
+details,.recordRow{font-size:13px;color:#c9d3e6;padding:9px 0;border-top:1px solid var(--border)}
+summary{cursor:pointer}details[open] summary{margin-bottom:9px;color:var(--gold)}
+dialog.wide{width:min(95%,820px);max-height:94dvh}
+.attrGrid>div,.grades>div,.ledgerList button,.decision,.ending{background:#10182a;padding:12px;border-radius:8px}
+.attrGrid .line{font-size:13px;margin-top:5px}
+.attrGrid em{font-size:11px;font-weight:400;font-style:normal}
+.grades>div{gap:5px;padding:8px;font-size:13px}
+.grades small{font-size:11px}
+.decision{width:100%;display:block;text-align:left;border:1px solid var(--border);margin-top:10px}
+.decision small{margin-top:6px}
+.scheduleGrid label{font-size:12px;color:var(--muted)}
+.scheduleGrid select{display:block;width:100%}
+.scheduleGrid select,.planPreset select,#formation select{font:inherit;font-size:13px;color:#f3f5ff;background:#101628;border:1px solid #435171;padding:8px 4px;border-radius:6px}
+.planPreset{flex-wrap:wrap;gap:6px}
+.ledgerList{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.ledgerList button{padding:7px 10px;font-size:14px;text-align:left;justify-content:flex-start}
+.ledgerList b{margin-left:auto;font-size:12px}
+.ledgerList canvas{width:49px}
+#formation label{display:flex;align-items:center;justify-content:space-between;flex:1;font-size:13px}
+.weaponPic{display:block;flex:none;width:36px;height:30px;background:url(assets/armory.png) 0 calc(var(--row) * 12.5%);background-size:800% 900%;image-rendering:pixelated}
+#weaponList{grid-template-columns:1fr 1fr;gap:6px}
+#weaponList .choice{gap:2px;padding:7px 9px 7px 2px}
+.choice small{color:var(--muted);font-size:11px}
+.choice .skill b,.choice .skill strong{font-size:14px}
+.measure{display:grid;grid-template-columns:repeat(4,1fr);gap:5px 2px}
+.measure em{font-size:13px}
+.toggles:has([data-try]){display:grid;grid-template-columns:repeat(5,1fr)}
+.skillTabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+#elements{grid-template-columns:repeat(8,minmax(0,1fr))}
+#slow{font-size:12px;padding:4px 8px;flex:none}
+.motionInfo{color:var(--mint);font-size:13px;margin:8px 0}
+@media(max-width:970px){
+ .pupil{padding:12px}.pupils{gap:8px}.identityRow{min-height:84px}.identityRow h2{font-size:18px}.cardActions button,.previewWeeks span,.statusBar{font-size:12px}
+ .timePanel{flex-wrap:wrap}.seasons span{display:block;float:none}
+ #desk,#office .wrap{width:96%}
+}
+@media(max-width:760px){
+ .pupils,.diary,.ledgerList{grid-template-columns:1fr}
+ #desk{width:93%}.officeNav{gap:0}.officeNav button{font-size:12px;padding:5px}.officeNav svg,#office .brand svg{display:none}.officeNav .settingsButton svg{display:block}
+ #office .brand{font-size:15px}.term{padding:15px 0}.term h1{font-size:24px}.term small,.balance,.term h1 span{font-size:12px}.balance b{font-size:16px}
+ .identityRow canvas{width:100px}.pupil{gap:8px;padding:14px}
+ .seasons{gap:4px}.seasons>div{padding:8px 4px;font-size:12px;text-align:center}.seasons span{font-size:11px}
+ .feedback{min-height:0}.timePanel{padding:12px}.timePanel .actions{flex-wrap:wrap}.timePanel .primary{font-size:13px;padding:0 10px}
+ .grades,.attrGrid,.scheduleGrid{grid-template-columns:1fr 1fr}
+ dialog.wide{padding:14px}.sheetIntro{font-size:13px}.recordRow{flex-wrap:wrap}
+ #elements{grid-template-columns:repeat(4,1fr)}
+}
+.skillArt.moreArt{background-image:url(assets/extra-icons.png);background-size:800% 800%}
+.candidateWrap{display:flex;flex-direction:column}
+.candidateWrap .candidate{flex:1;border-radius:10px 10px 0 0}
+.scout{border:1px solid var(--border);border-top:0;border-radius:0 0 8px 8px;background:#202b40;color:#e4c589;font-size:12px;padding:6px}
+.coach{font-size:14px;border-left:3px solid var(--gold);padding:10px 14px;background:#111a2c;margin:12px 0}
+.trend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px}
+.chart{display:block;width:100%;height:auto;margin-top:5px}
