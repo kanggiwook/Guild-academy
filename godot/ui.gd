@@ -4,20 +4,24 @@ const FONT = preload("res://art/kr.otf")
 const BACK = preload("res://art/academy.png")
 const BOOK = preload("res://art/skillbook.png")
 const EXTRA = preload("res://art/extra-icons.png")
-const BG = Color("0d1422")
-const INK = Color("101b2b")
-const PANEL = Color("172538")
-const TILE = Color("21334b")
-const EDGE = Color("3c5268")
-const WHITE = Color("f4f0df")
-const FAINT = Color("a5bbcb")
-const GOLD = Color("f6cc76")
-const MINT = Color("6ce1ba")
-const BLUE = Color("86c6ff")
-const RED = Color("ff967e")
+const BG = Color("11161d")
+const INK = Color("121c28")
+const PANEL = Color("192330")
+const TILE = Color("222e3d")
+const EDGE = Color("304154")
+const WHITE = Color("e8eff8")
+const FAINT = Color("a9bdd1")
+const GOLD = Color("ffca74")
+const MINT = Color("66e5b4")
+const BLUE = Color("73bdff")
+const RED = Color("ff997c")
 const Loadout = preload("res://loadout.gd")
 const S = preload("res://school.gd")
 
+const Icons=preload("res://dash_icons.gd")
+var touch_ui=OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") or "--touch-ui" in OS.get_cmdline_user_args()
+var styles={}
+var settings_return="title"
 var buttons = []
 var cache = {}
 var clock = 0.0
@@ -76,8 +80,21 @@ func chime(pitch=560.0):
 	sound.play()
 
 func box(x,y,w,h,c=PANEL,line=EDGE):
-	draw_rect(Rect2(x,y,w,h),c)
-	if line.a>0: draw_rect(Rect2(x+0.5,y+0.5,w-1,h-1),line,false,1)
+	var radius=mini(9,int(minf(h,w)*0.12))
+	var id=[c,line,radius]
+	if not styles.has(id):
+		var panel=StyleBoxFlat.new()
+		panel.bg_color=c
+		panel.set_corner_radius_all(radius)
+		panel.set_border_width_all(int(line.a>0))
+		panel.border_color=line
+		panel.anti_aliasing=true
+		styles[id]=panel
+	draw_style_box(styles[id],Rect2(x,y,w,h))
+
+func glyph(key,x,y,span=20,tint=FAINT):
+	Icons.draw(self,key,Vector2(x,y),span,tint)
+
 
 func label(x,y,value,size=18,c=WHITE,w=-1,align=0,bold=false):
 	var txt = str(value)
@@ -117,9 +134,9 @@ func hotspot(x,y,w,h,action):
 func btn(x,y,w,h,title,action,style=0,size=18):
 	var hot = false
 	if style!=-1: hot=hotspot(x,y,w,h,action)
-	var fill = [TILE,GOLD,Color("244c4d"),Color("332d2c"),INK][style]
-	var outline = [EDGE,GOLD,MINT,GOLD,TILE][style]
-	var color = [WHITE,INK,MINT,GOLD,Color("63778e")][style]
+	var fill = [PANEL,MINT,Color("193d3b"),Color("202e3e"),INK][style]
+	var outline = [Color("40546a"),MINT,MINT,Color("45627a"),TILE][style]
+	var color = [WHITE,Color("082b26"),MINT,BLUE,Color("718399")][style]
 	box(x,y,w,h,fill.lightened(0.125) if hot else fill,WHITE if hot else outline)
 	center(x,y+(h-size)*0.5-3,w,title,size,color,style==1)
 
@@ -156,11 +173,16 @@ func commit():
 	info("저장 실패  ·  저장 공간과 권한을 확인해 주세요")
 	return false
 
+func reset_magnification():
+	position=Vector2.ZERO
+	scale=Vector2.ONE
+
 func go(where):
 	mode=where
 	page=0
 	pick=0
-	if where=="office": lesson=maxi(0,g.week-1)
+	reset_magnification()
+	if where in ["office","student"]: lesson=maxi(0,g.week-1)
 	if where=="guild":
 		offer=0
 		party_ids=[]
@@ -192,9 +214,10 @@ func title():
 		var p = Vector2(fmod(i*257+sin(clock+i)*15,1440),900-fmod(i*31+clock*(13+i%8),900))
 		marker(p.x,p.y,Color(1,0.86,0.52,0.63+sin(i+clock)*0.22),1+i%3)
 	line_at(87,200,370)
-	label(88,154,"G U I L D    /    A C A D E M Y",19,GOLD)
+	glyph("crest",109,164,42,MINT)
+	label(147,151,"G U I L D    /    A C A D E M Y",19,MINT)
 	label(80,217,"모험가 아카데미",71,WHITE,-1,0,true)
-	label(86,321,"졸업생 명부",37,GOLD,-1,0,true)
+	label(86,321,"졸업생 명부",37,MINT,-1,0,true)
 	label(88,411,"세 명의 신입생과 함께 쓰는 첫 1년",21,WHITE)
 	btn(88,502,353,64,"새 게임",func(): go("confirm" if has_save else "start"),1,23)
 	btn(88,580,353,60,"이어하기",func():
@@ -203,8 +226,9 @@ func title():
 			who=0
 			home()
 		else: info("불러올 수 있는 저장 기록이 없습니다"),0 if has_save else -1,21)
-	btn(88,653,353,60,"환경 설정",func(): go("settings"),0,21)
-	label(88,818,"GODOT EDITION     /     v0.13.0",15,FAINT)
+	btn(88,653,353,60,"환경 설정",func(): settings_return="title"; go("settings"),0,21)
+	if touch_ui: label(88,753,"두 손가락으로 화면 확대   ·   한 손가락으로 이동",21,MINT)
+	label(88,818,"GODOT EDITION     /     v0.14.0",15,FAINT)
 	if mode in ["settings","confirm"]:
 		buttons.clear()
 		draw_rect(Rect2(0,0,1440,900),Color(0.02,0.04,0.09,0.79))
@@ -226,20 +250,30 @@ func title():
 						if i==1: speed=[1,2,4,8][j]
 						if i==2: shake=j==1
 						prefs_save(),2 if j==current else 0,16)
-			btn(456,583,526,59,"완료",func(): go("title"),1,20)
+			btn(456,583,249,62,"시작 화면" if settings_return=="office" else "닫기",func():
+				if settings_return=="title" or commit(): go("title"))
+			btn(717,583,265,62,"완료",func(): go(settings_return),1,20)
+
+func back_screen():
+	home()
 
 func header(title_text,caption):
 	draw_rect(Rect2(0,0,1440,900),BG)
-	draw_texture_rect_region(BACK,Rect2(0,0,1440,113),Rect2(0,187,1672,131),Color(0.36,0.43,0.55))
-	draw_rect(Rect2(0,0,1440,113),Color(0.02,0.04,0.09,0.48))
-	marker(41,36)
-	label(59,23,"제%d기   /   %s"%[g.year,caption],16,GOLD)
-	label(34,49,title_text,34,WHITE,-1,0,true)
+	draw_rect(Rect2(0,0,1440,113),Color("17202b"))
+	var returnable=mode in ["student","guild","archive","skills","buildings","analysis","research","records","evolution","blueprint"]
+	if returnable:
+		if hotspot(20,18,75,78,back_screen): box(24,21,66,68,TILE,EDGE)
+		glyph("back",56,57,31,MINT)
+	else: glyph("crest",52,56,45,MINT)
+	label(104,17,"제%d기   /   %s"%[g.year,caption],16,FAINT)
+	label(102,45,title_text,31,WHITE,-1,0,true)
+	glyph("crown",820,53,20,GOLD)
+	glyph("coin",982,53,20,GOLD)
 	label(790,39,"명성   %d"%g.renown,18,WHITE,133,2)
 	label(945,39,"자금   %d G"%g.gold,18,GOLD,150,2)
-	btn(1123,30,128,48,"자동 저장",func():
+	btn(1270,23,134,65,"저장",func():
 		if commit(): info("현재 진행을 저장했습니다"),0,16)
-	btn(1263,30,141,48,"시작 화면",func():
+	btn(1114,23,145,65,"시작 화면",func():
 		if commit(): go("title"),0,16)
 	line_at(0,112,1440)
 
@@ -274,9 +308,9 @@ func recruitment():
 		label(x+15,y+12,p.name,21,WHITE,-1,0,true)
 		label(x+114,y+14,"%d G"%p.cost,16,GOLD,74,2)
 		draw_circle(Vector2(x+102,y+104),56,INK)
-		hero(p,x+98,y+153,2.3)
-		center(x,y+166,204,"%s   ·   숙련 %d"%[S.WEAPONS[p.weapon],p.levels[p.weapon]],17,FAINT)
-		btn(x+13,y+205,178,42,"선발 취소" if active else "선발",func():
+		hero(p,x+98,y+147,2.3)
+		center(x,y+160,204,"%s   ·   숙련 %d"%[S.WEAPONS[p.weapon],p.levels[p.weapon]],17,FAINT)
+		btn(x+13,y+195,178,58,"선발 취소" if active else "선발",func():
 			pick=i
 			if i in g.selected: g.selected.erase(i)
 			else: g.selected.append(i)

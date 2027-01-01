@@ -2,9 +2,24 @@
 
 길드의 교관 출신인 원장이 모험가를 키우는 아카데미 운영 게임. 학생은 베테랑과 던전에 들어가고, 졸업한 뒤에도 세계의 변화에 따라 모험을 이어 간다. 원장은 옛 제자의 발자취를 기록에서 다시 만난다.
 
-## v0.13.0 · Godot 4.7.2
+## v0.14.0 · Godot 4.7.2
 
 [Godot 프로젝트](godot/project.godot)를 가져와 F5를 누른다. 별도 플러그인 없이 GDScript로 아카데미 운영과 자동 전투가 실행된다. 저장소 루트의 `index.html`은 이전 웹판이다. 두 판의 저장 데이터는 호환되지 않는다.
+
+### C 전술 분석실
+
+[PC 화면](docs/art/playtest/Week9.png) · [모바일 배치](docs/art/playtest/Week9Mobile.png) · [직접 플레이한 첫 14주와 16개 원리 평가](docs/playtest-v014.md)
+
+- **PC**는 왼쪽에서 관리·분석 메뉴를 열고 학생 행을 눌러 하단 카드의 대상을 바꾼다. 원장실에서 다섯 주의 수업을 살펴보고 현재 분기 안에서 수업을 바꿀 수 있다. **전체 시간표**에서 다른 무기와 신앙 수련을 포함한 모든 과정을 편집한다.
+- **안드로이드**는 가로 화면에서 상단 학생 카드를 누르고 이번 주 수업과 전술을 확인한다. 왼쪽 위 **메뉴**로 시설과 졸업생 명부 등을 연다. 두 손가락으로 화면을 확대하거나 축소하고 한 손가락으로 이동한다. 뒤로 가면 화면 배율을 먼저 복구한다. 전장에서는 두 손가락으로 카메라 배율을 바꾸고 뒤로 가기로 전투를 일시 정지한다.
+- **성장 분석**은 선택한 무기의 주별 숙련도를 보여 준다. 학생별 그래프 세로축이 다르므로 변화량은 숫자로 비교한다. 기존 저장은 불러온 주부터 표본이 쌓인다. v0.13 저장 파일을 계속 사용한다. PC와 Android는 기기별로 저장하며 기기 간 자동 동기화 기능은 없다.
+- **전투 결과**에 첫 전투 불능 대원과 시각을 표시한다. **쓰러지기 직전 보기**를 누르면 최대 4초 전 장면에서 멈춰서 주변 대원과 적을 살펴볼 수 있다. 다시 재생해도 보상이나 전투 경험이 늘지 않는다.
+
+### 실행과 설치
+
+- Windows와 Linux는 운영체제에 맞는 압축을 풀고 각각 `GuildAcademy.exe`, `GuildAcademy.x86_64`를 실행한다. Linux에서 실행 권한이 없으면 `chmod +x GuildAcademy.x86_64`를 사용한다.
+- APK는 Android 7.0 이상, ARM64 또는 x86_64, OpenGL ES 3.0 이상을 대상으로 빌드했다. 테스트 서명본이므로 다운로드한 APK를 직접 열어 설치한다. Android가 요청하면 해당 설치 앱에 대해서만 설치 권한을 허용하고 완료 후 해제한다. 스토어 배포판이 아니다.
+- 웹 빌드는 Godot 내보내기 결과를 단일 HTML로 묶는다. WebGL 2를 지원하는 브라우저에서 실행한다. 프로젝트의 `index.html`은 구버전이다.
 
 ### 첫 원정
 
@@ -72,9 +87,9 @@
 
 **기술과 특성**에서 기술 이름이나 아이콘을 누르면 [공통 모듈](godot/modules.gd)의 조건·대상·이동·공격·범위·속성·부가 효과·연계·자원·동작을 볼 수 있다. [전투 연출](godot/vfx.gd)은 기존 무기 동작에 시전 전조, 잔상, 투사체, 속성별 적중 효과와 궁극기 문양을 겹친다. 전투 시각을 기준으로 그려 재생 속도를 바꿔도 적중 시점이 유지된다.
 
-같은 저장 공간에서 v0.13 저장이 없으면 Godot v0.12부터 v0.9까지 역순으로 찾는다. 완성된 궁극기와 진행 중인 연구는 유지하고 기존 궁극기 발동 기록은 한 번만 성장에 반영한다. 연구를 확정하지 않은 예전 영감은 새 조건에 따라 다시 얻어야 한다. 이전 저장의 출전 주 수는 남아 있는 전투 기록에서 복원한다. 속성 관찰은 업데이트 이후부터 시작한다. 새 버전은 별도 파일에 저장한다. 브라우저는 접속 주소와 프로필에 따라 저장 공간이 달라진다.
+같은 저장 공간에서 현행 v0.13 형식의 저장이 없으면 Godot v0.12부터 v0.9까지 역순으로 찾는다. 완성된 궁극기와 진행 중인 연구는 유지하고 기존 궁극기 발동 기록은 한 번만 성장에 반영한다. 연구를 확정하지 않은 예전 영감은 새 조건에 따라 다시 얻어야 한다. 이전 저장의 출전 주 수는 남아 있는 전투 기록에서 복원한다. 속성 관찰은 업데이트 이후부터 시작한다. 새 버전은 별도 파일에 저장한다. 브라우저는 접속 주소와 프로필에 따라 저장 공간이 달라진다.
 
-[원장실 UI 네 가지 비교](docs/art/README.md#원장실-ui-시안--v013)
+[원장실 UI 선정 과정](docs/art/README.md)
 
 ### 빌드와 검증
 
@@ -88,6 +103,7 @@ godot --headless --path godot --script tests/modules_test.gd
 godot --headless --path godot --script tests/research_test.gd
 godot --headless --path godot --script tests/composite_battle_test.gd
 godot --headless --path godot --script tests/progression_test.gd
+godot --headless --path godot --script tests/dashboard_test.gd
 godot --headless --path godot --script tests/balance_survey.gd -- 12
 # 16개 학급의 방패병을 격주로 파견해 첫 설계안의 구조 비교
 godot --headless --path godot --script tests/invention_survey.gd
@@ -103,8 +119,11 @@ godot --headless --path godot --export-release Windows build/GuildAcademy.exe
 godot --headless --path godot --export-release Linux build/GuildAcademy.x86_64
 godot --headless --path godot --export-release Web build/web/index.html
 node tools/pack-godot-web.cjs godot/build/web godot/build/GuildAcademy.html
+# Android SDK Build Tools 35 이상과 platform-tools, JDK 17, OpenSSL, 4.7.2 내보내기 템플릿 필요
+ANDROID_HOME=/path/to/android-sdk tools/build-android.sh /tmp/GuildAcademy.apk
 ```
 
+- Android 빌드 도구는 로컬 테스트 키를 사용자 데이터 폴더 `guild-academy/test-signing`에 보관한다. 업데이트 설치에는 같은 키가 필요하다. 개인 키와 암호는 저장소에 포함하지 않는다. 터치 배치는 개발용 PC에서 `godot --path godot -- --touch-ui`로 확인한다.
 - [학교](godot/school.gd)에서 연간 훈련·주간 사건·의뢰·졸업을, [전투](godot/battle.gd)에서 0.1초 단위 전술 판단을 처리한다. [전장](godot/field.gd)은 계산한 결과를 재생한다.
 - 지역별 바닥과 물길은 고정이다. 2,400×1,600 전장에서 장애물, 진흙, 수풀, 몬스터 종류·배치와 순찰은 시드에 따라 바뀐다. 4개 지역에 지형 조각 216종을 사용한다.
 - 외형 144종을 무작위로 배정하며 무기 8종을 바꿔 착용한다. 무기별 대표 모션과 검술의 찌르기·내려찍기·횡베기·회전 동작을 사용한다. 기술 230개가 각각 별개의 애니메이션을 갖는 버전은 아니다.

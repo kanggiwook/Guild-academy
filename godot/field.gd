@@ -7,12 +7,6 @@ const MINI = Rect2(1091,109,312,208)
 const PACK_STATES = {"patrol":"순찰","engage":"교전","support":"지원","return":"복귀","cleared":"제압"}
 const SPECIES = ["wolf","orc","slime","bat","shaman","golem"]
 const ZOOMS = [0.82,1.15,1.6,2.0,2.6]
-var floors = {}
-
-func floor_image(area):
-	if not floors.has(area): floors[area]=load("res://art/terrain/"+area+".png")
-	return floors[area]
-
 var cam = Vector2.ZERO
 var zoom_index = 2
 var follow = -1
@@ -33,6 +27,7 @@ var visuals = {}
 var last_follow = -1
 var is_exam = false
 var next_event = 0
+var first_down={}
 
 func guild():
 	school_header("길드 의뢰")
@@ -143,10 +138,16 @@ func start_battle():
 	allies=[]
 	for u in battle.units:
 		if u.side==0: allies.append(u)
+	first_down={}
 	take_frame()
 	while not battle.finished:
 		battle.step()
 		take_frame()
+		if not first_down:
+			for ally in allies:
+				if ally.hp<=0:
+					first_down={"name":ally.name,"tick":battle.tick,"pos":ally.pos}
+					break
 	vfx.configure(battle.events,battle.units,frames,s.skills)
 	clipper=Control.new()
 	clipper.show_behind_parent=true
@@ -173,6 +174,18 @@ func replay():
 	cam=frames.front().units[allies.front().id].pos
 	clipper.show()
 	update_field(0.0)
+
+func review_fall():
+	if not first_down: return
+	replay()
+	playtime=maxi(0,first_down.tick-40)
+	# Seeking should not play all the sounds from earlier in the fight.
+	while next_event<battle.events.size() and battle.events[next_event].tick<playtime:
+		next_event+=1
+	follow=-2
+	cam=first_down.pos
+	paused=true
+	update_field(0)
 
 func leave_battle():
 	s.resolve_battle(battle.success,battle.units)
@@ -432,7 +445,7 @@ func hud():
 	btn(289,821,55,56,"-",func(): zoom_index-=1,0 if zoom_index>0 else -1)
 	center(346,835,95,"%d%%"%int(ZOOMS[zoom_index]*100),17,WHITE)
 	btn(444,821,55,56,"+",func(): zoom_index+=1,0 if zoom_index<4 else -1)
-	label(536,819,"드래그 · WASD 이동    /    휠 확대    /    F 파티 추적    /    무리 번호로 추적",16,FAINT)
+	label(536,819,"한 손가락으로 이동    /    두 손가락으로 확대 · 축소    /    미니맵으로 이동" if touch_ui else "드래그 · WASD 이동    /    휠 확대    /    F 파티 추적    /    무리 번호로 추적",16,FAINT)
 	label(536,848,battle.events[next_event-1].text if next_event else "주변을 정찰하고 있습니다.",17,GOLD,846)
 
 func report():
@@ -463,6 +476,9 @@ func report():
 			label(769,y+54,"궁극기   %s   ×%d"%[u.ultimate.name,u.ultimate_casts],14,GOLD,397)
 	var m=battle.metrics
 	label(36,698,"최초 접촉 %d회     /     적 지원 %d회     /     측면 기동 %d회     /     엄폐 이동 %d회"%[m.contacts,m.supports,m.flanks,m.cover_moves],19,BLUE)
+	if first_down:
+		label(36,743,"첫 전투 불능   ·   %s    %.1f초"%[first_down.name,first_down.tick*.1],18,RED)
+		btn(476,798,262,66,"쓰러지기 직전 보기",review_fall,3,18)
 	var last=not is_exam and g.trip.room==g.trip.rooms.size()-1
 	var action="실습 완료" if is_exam else ("원정 완료" if last else "다음 방")
 	if not won: action="보충 훈련 후 복귀" if is_exam else "원정 철수"

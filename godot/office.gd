@@ -1,4 +1,4 @@
-extends "res://workshop.gd"
+extends "res://dashboard.gd"
 
 func school_header(text):
 	header(text,"%s 학기    /    %02d주 · 52주"%[["봄","여름","가을","겨울"][mini(3,int((g.week-1)/13.0))],mini(g.week,52)])
@@ -16,10 +16,10 @@ func student_tabs():
 		label(x+97,183,"회복 중" if p.injury else S.WEAPONS[p.weapon]+"  ·  피로 %d"%p.fatigue,16,RED if p.injury or p.fatigue>=78 else FAINT)
 		bar(x+97,215,126,4,p.fatigue/100.0,GOLD)
 
-func office():
+func manage_student():
 	var exam=g.week%13==0
 	var p=g.group[who]
-	school_header("원장실")
+	school_header("학생 관리")
 	student_tabs()
 	btn(838,136,178,96,"시설 관리",func(): go("buildings"))
 	btn(1028,136,178,96,"세계 · 졸업생",func(): go("archive"))
@@ -33,7 +33,7 @@ func office():
 	label(391,327,"기술   %d"%p.known.size(),17,MINT)
 	attributes(p,59,372,115)
 	line_at(60,545,445)
-	btn(352,552,153,38,"속성별 재능",func(): mode="affinity",3,16)
+	btn(352,552,153,38,"속성별 재능",func(): go("affinity"),3,16)
 	label(59,561,"출전 무기   /   숙련도 · 적성",17,GOLD)
 	for i in 8:
 		var w=S.WEAPONS.keys()[i]
@@ -131,10 +131,10 @@ func deck_panel(p):
 		box(56,y,371,70,TILE if hot else INK,GOLD if i==edit_slot else EDGE)
 		center(57,y+21,42,"%02d"%(i+1),16,GOLD)
 		if filled:
-			var skill=s.skills[deck[i]]
+			var skill=S.Affinity.adapt(p,s.skills[deck[i]])
 			icon(skill,103,y+13,44)
 			label(162,y+7,skill.name,17,WHITE,194,0,true)
-			label(162,y+36,S.WEAPONS.get(skill.element,S.MAGIC.get(skill.element,""))+"   ·   재사용 %d초"%skill.cd,14,FAINT)
+			label(162,y+36,S.WEAPONS.get(skill.element,S.MAGIC.get(skill.element,""))+"   ·   재사용 %s초"%skill.cd,14,FAINT)
 			btn(357,y+15,59,40,"해제",func(): deck.remove_at(i); edit_slot=-1; pending_skill=""; commit(),0,14)
 		else: label(103,y+21,"빈 슬롯   ·   기술 선택",16,FAINT)
 	if pending_skill:
@@ -370,4 +370,4 @@ func affinity_panel(p):
 	line_at(229,674,982)
 	label(231,700,"재능이 높을수록 학습과 숙련이 빨라집니다. 수치는 기본값 대비 비율입니다.",16,FAINT)
 	label(231,741,"도감에서 마법을 집중 훈련으로 지정하면 원정에서도 그 속성을 연습합니다.",16,BLUE)
-	btn(1018,701,189,61,"원장실",func(): mode="office",3)
+	btn(1018,701,189,61,"학생 관리",func(): go("student"),3)

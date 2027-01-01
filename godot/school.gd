@@ -57,6 +57,7 @@ func resume(path=SAVE_PATH):
 		if offer.get("mentor",{}): people.append(offer.mentor)
 	for p in people:
 		Loadout.migrate(p,skills,WEAPONS)
+		if not p.has("trend"): p.trend=[p.levels.duplicate()]
 	if not data.has("guides"): data.guides={}
 	for p in people+data.guides.values():
 		Research.initialise(p,data.seed)
@@ -108,6 +109,7 @@ func intake():
 		Research.initialise(p,g.seed)
 		Affinity.initialise(p,g.seed)
 		schedule(p,"balanced")
+		p.trend=[p.levels.duplicate()]
 		g.roster.append(p)
 
 func budget():
@@ -268,6 +270,7 @@ func advance(field_ids=[],win=true):
 			study(p,p.weapon,true)
 			if not win: p.fatigue=mini(100,p.fatigue+10)
 		else: study(p,p.plan[g.week-1])
+		p.trend.append(p.levels.duplicate())
 	progress_research(field_ids)
 	for i in 4:
 		g.world[i] = clampi(g.world[i]+rng.randi_range(-1,1),1,5)
