@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Affinity = preload("res://affinity.gd")
 const Modules = preload("res://modules.gd")
 const Research = preload("res://research.gd")
 const Loadout = preload("res://loadout.gd")
@@ -14,13 +15,11 @@ const TACTICS = {"adaptive":"균형", "flank":"측면 돌파", "kite":"거리 �
 const PATHS = {"royal":"왕립 길드", "north":"북부 길드", "east":"동부 탐사단", "teacher":"아카데미 교관", "hero":"소속 모험가"}
 const JOBS = [["밀수단의 숨은 부두","수문 아래의 울음","무너진 둑길"],["빛바랜 석판","묻힌 제단","발굴대의 실종"],["봉화대 탈환","눈보라 속 발자국","빙벽의 동굴"],["방벽 재건","황혼의 초소","고성의 지하실"]]
 const VETS = [["에르만","shield",139,"hold"],["리엔","bow",140,"kite"],["이리스","staff",141,"adaptive"],["표르","axe",142,"flank"]]
-const SAVE_PATH = "user://guild_12.save"
-const V11 = "user://guild_11.save"
-const PREVIOUS = "user://guild_10.save"
-const LEGACY = "user://guild_09.save"
+const SAVE_PATH = "user://guild_13.save"
+const SAVES = [SAVE_PATH,"user://guild_12.save","user://guild_11.save","user://guild_10.save","user://guild_09.save"]
 
 static func has_save_file():
-	return FileAccess.file_exists(SAVE_PATH) or FileAccess.file_exists(V11) or FileAccess.file_exists(PREVIOUS) or FileAccess.file_exists(LEGACY)
+	return SAVES.any(func(path):return FileAccess.file_exists(path))
 
 var g = {}
 var skills = {}
@@ -43,21 +42,28 @@ func save_game(path=SAVE_PATH):
 	return DirAccess.rename_absolute(path+".tmp",path) == OK
 
 func resume(path=SAVE_PATH):
-	if path==SAVE_PATH and not FileAccess.file_exists(path): path=V11 if FileAccess.file_exists(V11) else (PREVIOUS if FileAccess.file_exists(PREVIOUS) else LEGACY)
+	if path==SAVE_PATH:
+		for candidate in SAVES:
+			if FileAccess.file_exists(candidate):
+				path=candidate
+				break
 	var file = FileAccess.open(path, FileAccess.READ)
 	if not file: return false
 	var data = file.get_var()
-	if not data is Dictionary or data.get("version") not in [9,10,11,12]: return false
+	if not data is Dictionary or data.get("version") not in [9,10,11,12,13]: return false
 	var people=data.roster+data.group
 	for item in data.alumni: people.append(item.p)
 	for offer in data.offers+[data.trip]:
 		if offer.get("mentor",{}): people.append(offer.mentor)
 	for p in people:
 		Loadout.migrate(p,skills,WEAPONS)
-		Research.initialise(p,data.seed)
 	if not data.has("guides"): data.guides={}
-	for p in people+data.guides.values(): Research.upgrade(p,skills)
-	data.version=12
+	for p in people+data.guides.values():
+		Research.initialise(p,data.seed)
+		Affinity.initialise(p,data.seed)
+		Research.upgrade(p)
+		if p not in data.group: auto_evolve(p)
+	data.version=13
 	g = data
 	return true
 
@@ -71,7 +77,7 @@ func shuffle_copy(list):
 	return values
 
 func new_game(seed_value):
-	g = {"version":12,"guides":{},"seed":seed_value,"year":1,"week":1,"gold":300,"renown":0,"quota":0,"group":[],"roster":[],"alumni":[],"world":[1,2,2,3],"trade":[50,50,50,50],"trust":[50,50,50,50],"pending":{},"used":[],"log":[],"build":[0,0,0],"event":{},"trip":{},"selected":[],"attempt":0,"offers":[],"paths":[]}
+	g = {"version":13,"guides":{},"seed":seed_value,"year":1,"week":1,"gold":300,"renown":0,"quota":0,"group":[],"roster":[],"alumni":[],"world":[1,2,2,3],"trade":[50,50,50,50],"trust":[50,50,50,50],"pending":{},"used":[],"log":[],"build":[0,0,0],"event":{},"trip":{},"selected":[],"attempt":0,"offers":[],"paths":[]}
 	intake()
 
 func intake():
@@ -100,6 +106,7 @@ func intake():
 		for s in skills.values():
 			if s.basic and s.group == p.weapon: learn(p,s)
 		Research.initialise(p,g.seed)
+		Affinity.initialise(p,g.seed)
 		schedule(p,"balanced")
 		g.roster.append(p)
 
@@ -155,9 +162,10 @@ func veteran(v):
 		var mentor={"id":id,"face":v[2],"name":v[0],"weapon":v[1],"tactic":v[3],"stats":stats,
 			"known":spec.slice(1),"talent":FAMILIES[int(v[2])%4]}
 		Research.initialise(mentor,g.seed)
+		Affinity.initialise(mentor,g.seed)
 		g.guides[id]=mentor
 	return {"id":id,"ultimate":g.guides[id].ultimate,"name":v[0],"weapon":v[1],"stats":stats,"mastery":30,"veteran":true,
-		"skills":spec.slice(1).map(func(id): return skills[id]),"passive":spec[0],"tactic":v[3],"face":v[2]}
+		"skills":spec.slice(1).map(func(k): return Affinity.adapt(g.guides[id],skills[k])),"passive":spec[0],"tactic":v[3],"face":v[2]}
 
 func study(p,course,field=false):
 	if p.injury>0:
@@ -188,22 +196,42 @@ func study(p,course,field=false):
 	if rng.randf()<factor*(0.7+g.build[0]*0.1):
 		p.stats[key]=mini(20,p.stats[key]+1)
 	var learned = []
+	var elements=Affinity.subjects(p,course,field,skills)
+	for e in elements:
+		if Affinity.observe(p,e): notes.append("%s  ·  %s 재능 %s 확인"%[p.name,MAGIC[e],p.affinities[e]])
+	var candidates=[]
 	for s in skills.values():
+		if s.group=="magic":
+			if s.element not in elements: continue
+			var grade=p.affinities[s.element]
+			if s.id in p.known:
+				var mastery=p.chronicle.mastery
+				var points=roundi((3 if p.talent==s.family else 2)*Affinity.RATE[grade])
+				mastery[s.id]=mini(100,mastery.get(s.id,0)+maxi(1,points))
+				continue
+			var base=8+int(p.stats[s.attr]>=s.bonusAt)*3+int(p.talent==s.family)*2+g.build[2]*2+rng.randi_range(0,3)
+			var earned=Affinity.train(p,s,base*factor*(0.55 if field else 1.0))
+			p.xp[s.id]=mini(int(s.need),p.xp.get(s.id,0)+roundi(earned))
+			if p.xp[s.id]>=s.need and p.mana>=s.level: candidates.append(s)
+			continue
 		if s.id in p.known:
 			if s.get("school",s.group)==course:
 				var m=p.chronicle.mastery
 				m[s.id]=mini(100,m.get(s.id,0)+(3 if p.talent==s.family else 2))
 			continue
-		var magic = s.group=="magic"
 		var match_course = s.get("school",s.group)==course
 		if not match_course and not (field and s.field): continue
-		var power = p.mana if magic else p.levels[s.group]
+		var power = p.levels[s.group]
 		var gain = 8 + int(p.stats[s.attr]>=s.bonusAt)*3 + int(p.talent==s.family)*2 + g.build[2]*2 + rng.randi_range(0,3)
 		var xp = p.xp.get(s.id,0)+roundi(gain*factor*(1.35 if field else 1.0)*(1.8 if p.focus==s.id else 1.0))
 		if xp>=s.need and power>=s.level:
 			learn(p,s)
 			learned.append(s.name)
 		else: p.xp[s.id]=mini(xp,int(s.need)-1)
+	if candidates:
+		var chosen=skills[Affinity.breakthrough(p,candidates)]
+		learn(p,chosen)
+		learned.append(chosen.name)
 	if learned:
 		var entry = "%d주  ·  %s 습득"%[g.week,", ".join(learned)]
 		p.record.push_front(entry)
@@ -323,7 +351,7 @@ func depart(i,indices):
 
 func party_member(p,vet=false):
 	var active=[]
-	for id in active_ids(p): active.append(skills[id])
+	for id in active_ids(p): active.append(Affinity.adapt(p,skills[id]))
 	var stats = p.stats.duplicate()
 	var penalty = int(p.fatigue/40.0)+maxi(0,g.trip.get("wounds",{}).get(p.id,0)-g.trip.get("rest",0))
 	for k in stats: stats[k]=clampi(stats[k]+g.attempt*3-penalty,1,20)
@@ -335,7 +363,12 @@ func party():
 		if not g.trip or p.id in g.trip.ids: party_list.append(party_member(p))
 	if g.trip:
 		if g.trip.mentor:
-			party_list.append(party_member(g.trip.mentor,true))
+			var mentor=g.trip.mentor
+			for graduate in g.alumni:
+				if graduate.p.id==mentor.id:
+					mentor=graduate.p
+					break
+			party_list.append(party_member(mentor,true))
 		else:
 			party_list.append(veteran(g.trip.v))
 	return party_list
@@ -396,6 +429,7 @@ func assign(path):
 	g.gold+=fee
 	if path=="royal": g.quota+=1
 	if p.research.get("stage")=="spark": Research.start(p,"self")
+	auto_evolve(p)
 	p.fatigue=0
 	p.injury=0
 	g.paths.append(path)
@@ -411,7 +445,8 @@ func assign(path):
 # commits an observation, including failed battles and non-final rooms.
 func record_encounter(success,units):
 	var area=g.trip.area if g.trip else AREAS.keys()[int(g.week/13.0)-1]
-	var location="%d기 %02d주   %s · %s"%[g.year,g.week,AREAS[area],"%d번 방"%(g.trip.room+1) if g.trip else "분기 실습"]
+	var week_id="%d기 %02d주"%[g.year,g.week]
+	var location="%s   %s · %s"%[week_id,AREAS[area],"%d번 방"%(g.trip.room+1) if g.trip else "분기 실습"]
 	var roster={}
 	for p in g.group: roster[p.id]=p
 	for entry in g.alumni: roster[entry.p.id]=entry.p
@@ -420,12 +455,27 @@ func record_encounter(success,units):
 		if u.side!=0 or not roster.has(u.id): continue
 		var person=roster[u.id]
 		var inspired=person.research.get("stage")=="spark"
-		Research.record(person,u,success,location,skills)
+		var previous=person.get("growth",{}).get("level",0)
+		Research.record(person,u,success,location,skills,week_id)
+		if u.get("veteran",false): auto_evolve(person)
+		elif person.get("growth",{}).get("level",0)>previous:
+			log_entry("%s  ·  %s 숙련 Lv.%d"%[person.name,person.ultimate.name,person.growth.level])
 		if not inspired and person.research.get("stage")=="spark":
 			if u.get("veteran",false): Research.start(person,"self")
 			else:
 				Research.Invention.diversify(person.research,g.group.filter(func(other):return other.id!=person.id))
 				log_entry(person.name+"  ·  고유기 연구에 대한 영감을 얻었다.")
+
+func auto_evolve(p):
+	while p.has("growth") and p.growth.pending:
+		var choices=p.growth.pending
+		var branch=choices.filter(func(key):return key not in p.growth.ranks)
+		Research.Evolution.choose(p,branch.front() if branch else choices[p.growth.decisions%choices.size()])
+
+func evolve(p,key):
+	if p not in g.group or not Research.Evolution.choose(p,key): return false
+	log_entry("%s  ·  %s 진화  ·  %s %d단계"%[p.name,p.ultimate.name,Research.Evolution.NAMES[key],p.growth.ranks[key]])
+	return true
 
 func start_research(person,choice,edited={}):
 	if not Research.start(person,choice,edited): return false
@@ -441,6 +491,7 @@ func progress_research(field_ids):
 		var course="field" if p.id in field_ids else (p.plan[g.week-1] if p in g.group else "")
 		if not Research.advance(p,g.build,teachers,course): continue
 		p.ultimate=craft(p)
+		Research.Evolution.initialise(p)
 		if p not in g.group: p.research.seen=true
 		for entry in g.alumni:
 			if entry.p.id==p.id:

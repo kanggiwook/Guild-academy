@@ -2,6 +2,10 @@ extends RefCounted
 
 # Research rolls have their own stream. Browsing a dossier, replaying a room
 # and reloading a save cannot reroll a proposal or the world calendar.
+const Evolution=preload("res://evolution.gd")
+const MIN_BATTLES=20
+const MIN_WEEKS=10
+const MASTERY=[80,50]
 const Invention=preload("res://invention.gd")
 # Used only to finish a v0.11 project that the director already committed to.
 const OLD_PROJECTS = {
@@ -26,6 +30,9 @@ const CUES = {
 	"return":"돌아갈 자리를 정해 두면 동료들도 안심하겠죠.",
 	"combo":"한 동작이 끝나기 전에 다음 동작을 시작해 봤습니다.",
 	"clutch":"마지막 한 번을 버텼을 때, 두려움이 사라졌습니다.",
+	"boss":"마지막 일격을 가한 순간, 흩어져 있던 동작들이 하나로 이어졌습니다.",
+	"stand":"한 번 더 버티면 전열을 지킬 수 있겠다는 확신이 들었습니다.",
+	"tide":"전장의 흐름을 바꾸는 방법을 이제야 알 것 같습니다.",
 	"practice":"같은 수를 되풀이하다 보니 제게 맞는 동작이 보였습니다."
 }
 const FEATS = {
@@ -46,6 +53,10 @@ static func initialise(p:Dictionary, seed_value:int):
 		for key in ["동료애","용기","공격성","희생정신"]:
 			disposition[key]=rng.randi_range(22,97)
 		p.chronicle={"personality":disposition,"totals":{},"mastery":{},"casts":{},"history":[],"salt":rng.randi()}
+	if not p.chronicle.has("weeks"):
+		p.chronicle.weeks={}
+		for item in p.chronicle.history:
+			p.chronicle.weeks[item.date.get_slice("   ",0)]=true
 	if not p.has("research"): p.research={}
 	if not p.has("ultimate"): p.ultimate={}
 
@@ -67,6 +78,9 @@ static func event_text(item:Dictionary) -> String:
 	var ally=str(h.get("ally",""))
 	var hp=int(h.get("hp",0))
 	match h.get("kind",""):
+		"boss": return "우두머리에게 결정타를 날렸다."
+		"stand": return "한 전투에서 동료를 %d번 보호하며 전열을 지켰다."%item.feats.guards
+		"tide": return "한 전투에서 적 %d명을 쓰러뜨렸다."%item.feats.kills
 		"rescue": return "체력 %d%%까지 몰린 %s에게 손을 내밀었다."%[hp,ally]
 		"guard": return "%s에게 향한 공격을 대신 막아냈다."%ally
 		"interrupt": return "적의 준비 동작을 읽고 기술을 끊었다."
@@ -79,8 +93,34 @@ static func event_text(item:Dictionary) -> String:
 	if item.casts>0: return "기술을 %d회 사용했다. 이번 전투에서 가한 피해는 %d였다."%[item.casts,item.damage]
 	return "가한 피해 %d   ·   아군 회복 %d"%[item.damage,item.healing]
 
-static func record(p:Dictionary, u:Dictionary, won:bool, date:String, skills:Dictionary):
+static func progress(p):
 	var h=p.chronicle
+	var ids=h.casts.keys().filter(func(id):return id in p.known and h.casts[id]>0)
+	ids.sort_custom(func(a,b):return h.mastery.get(a,0)>h.mastery.get(b,0))
+	var battles=h.totals.get("battles",0)
+	var weeks=h.weeks.size()
+	var ready=battles>=MIN_BATTLES and weeks>=MIN_WEEKS
+	for i in MASTERY.size():
+		if ids.size()<=i or h.mastery.get(ids[i],0)<MASTERY[i]: ready=false
+	return {"ready":ready,"ids":ids,"battles":battles,"weeks":weeks}
+
+# Only this victory may supply the decisive moment. Never borrow an
+# earlier highlight, or count the qualifying fight towards its own gate.
+static func decisive(h,f):
+	if h.get("kind")=="rescue": return h
+	if f.clutch: return {"kind":"clutch"}
+	if f.get("boss_finish",0): return {"kind":"boss"}
+	for pair in [["counter","counters",3],["interrupt","interrupts",2],["push","pushes",4]]:
+		if f.get(pair[1],0)>=pair[2]:
+			return h if h.get("kind")==pair[0] else {"kind":pair[0]}
+	if f.get("guards",0)>=4: return {"kind":"stand"}
+	if f.get("kills",0)>=5: return {"kind":"tide"}
+	return {}
+
+static func record(p:Dictionary, u:Dictionary, won:bool, date:String, skills:Dictionary, week_id:String=""):
+	var h=p.chronicle
+	var eligible=not p.ultimate and p.research.get("stage","seeking")=="seeking" and progress(p).ready
+	h.weeks[week_id if week_id else date.get_slice("   ",0)]=true
 	var feats=u.get("feats",{}).duplicate()
 	feats.battles=1
 	feats.wins=int(won)
@@ -101,22 +141,16 @@ static func record(p:Dictionary, u:Dictionary, won:bool, date:String, skills:Dic
 		"damage":u.get("damage_done",0),"healing":u.get("healing_done",0),"feats":feats}
 	h.history.push_front(entry)
 	if h.history.size()>100: h.history.pop_back()
-	if p.ultimate or u.hp<=0 or not won: return
-	if p.research:
-		# Keep a deferred proposal until the student asks to look for another.
-		if p.research.get("stage")!="seeking" or h.totals.battles<=p.research.after: return
-	var event=highlight.get("kind","practice")
-	var activity=h.totals.get("damage",0)+h.totals.get("healing",0)+h.totals.get("blocked",0)
-	if not (p.research.get("stage")=="seeking" or event in ["rescue","clutch","interrupt"] or (h.totals.battles>=2 and (used>0 or activity>=60)) or h.totals.battles>=4): return
-	# A quiet second room can crystallise a decisive moment from the first.
-	var moment=entry
-	if event=="practice" and not p.research:
-		for recent in h.history.slice(1,4):
-			if recent.won and recent.highlight:
-				moment=recent
-				event=recent.highlight.kind
-				break
-	p.research={"stage":"spark","seen":false,"event":moment.duplicate(true),"weapon":p.weapon,
+	if p.ultimate:
+		Evolution.record(p,u,feats,date)
+		return
+	if not eligible or u.hp<=0 or not won: return
+	var scene=decisive(highlight,feats)
+	if scene.is_empty(): return
+	var event=scene.kind
+	var moment=entry.duplicate(true)
+	moment.highlight=scene
+	p.research={"stage":"spark","qualified":true,"seen":false,"event":moment,"weapon":p.weapon,
 		"quote":CUES.get(event,CUES.practice),"basis":main_skill(p,skills),
 		"seed":int(h.salt)^int(h.totals.battles*397)^int(h.totals.get("damage",0))}
 	propose(p,skills)
@@ -142,18 +176,23 @@ static func subject(r):
 		return [Invention.title(r.design),Invention.summary(r.design),study[0],study[1],r.icons[r.design.element]]
 	return OLD_PROJECTS[r.path]
 
-static func upgrade(p,skills):
+static func upgrade(p):
 	var r=p.research
-	if r.get("stage")=="spark" and not r.has("drafts"): propose(p,skills)
+	if p.ultimate and not p.has("growth"):
+		Evolution.initialise(p)
+		var prior=p.chronicle.totals.get("ultimate",0)
+		Evolution.record(p,{"ultimate":p.ultimate,"ultimate_casts":prior},p.chronicle.totals,"이전 기록")
+	elif r.get("stage")=="spark" and not r.has("qualified"):
+		p.research={}
 
 static func skip(p:Dictionary) -> bool:
 	if p.ultimate or p.research.get("stage")!="spark": return false
-	p.research={"stage":"seeking","after":p.chronicle.totals.battles,"seen":true}
+	p.research={"stage":"seeking","seen":true}
 	return true
 
 static func start(p:Dictionary, direction:String, edited:Dictionary={}) -> bool:
 	var r=p.research
-	if p.ultimate or r.get("stage")!="spark" or (direction!="self" and direction not in r.choices): return false
+	if p.ultimate or not r.get("qualified",false) or r.get("stage")!="spark" or (direction!="self" and direction not in r.choices): return false
 	var rng=RandomNumberGenerator.new()
 	rng.seed=r.seed
 	var index=0 if rng.randf()<0.77 else rng.randi_range(1,2)

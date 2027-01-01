@@ -86,7 +86,8 @@ func setup(seed_value: int, party: Array, mission: String, rank: int, boss: bool
 	_context = {}
 	metrics = {"kills":0, "cleared":0, "contacts":0, "supports":0, "returns":0,
 		"flanks":0, "retreats":0, "cover_moves":0, "blocked":0, "mud_ticks":0,
-		"distance":0.0, "damage":0, "healing":0, "casts":0}
+		"distance":0.0, "damage":0, "healing":0, "casts":0,
+		"telegraphs":0,"interrupts":0,"dodges":0,"heavy_hits":0}
 	var flip_x := _rng.randf() < 0.5
 	var flip_y := _rng.randf() < 0.5
 	var start := Vector2(218, 770 + _rng.randf_range(-165, 165))
@@ -285,8 +286,15 @@ func _add_human(s: Dictionary, pos: Vector2) -> void:
 
 func _spawn(pack: Dictionary, size: int) -> void:
 	var kinds: Array = BIOMES[_mission]
-	var count := 2 + int(size>=3 and (_rank>1 or pack.boss))
-	var rate: float = [0.87,1.22,1.32,1.46][_rank-1] if _exam else 0.87 + (_rank-1)*0.43
+	# A fourth combatant used to add just 15% HP to a three-monster group.
+	# Larger expeditions now meet a screen protecting the back row. The
+	# tutorial contract still opens with an isolated pair.
+	var count := 2 + int(size>=3 and (_rank>1 or pack.boss or pack.id>0))
+	if size==4 and (pack.boss or (_rank==2 and pack.id==1) or (_rank>=3 and pack.id>=2)):
+		count += 1
+	var rate: float = [1.30,1.31,1.32,1.45][_rank-1] if _exam else [1.39,1.62,1.95][_rank-1]
+	if not _exam and size<4:
+		rate *= 0.85 if _rank==3 else 0.92
 	var hp_scale := _strength * rate
 	for i in count:
 		var species: String = kinds[_rng.randi_range(0,kinds.size()-1)]
@@ -294,18 +302,19 @@ func _spawn(pack: Dictionary, size: int) -> void:
 		if chief:
 			species = "golem" if _mission in ["ruins","citadel"] else "orc"
 		var data: Array = MONSTERS[species]
-		var hp := roundi(data[1]*hp_scale*(1.68 if chief else 1.0))
+		var hp := roundi(data[1]*hp_scale*((1.82 if _rank==1 else 2.08) if chief else 1.0))
 		var pos: Vector2 = pack.home + Vector2.from_angle(i*TAU/count)*46
 		var u := _unit("mob_%d_%d"%[pack.id,i],("우두머리 " if chief else "") + data[0],pos,1,hp)
 		u.pack = pack.id
 		u.species = species
 		u.boss = chief
+		u.enraged = false
+		u.special_at = 0
 		u.range = float(data[3])
-		u.speed = float(data[5])
+		u.speed = float(data[5])*(1.0+0.03*_rank)
 		u.interval = int(data[4])
-		u.damage = int(data[2])+(_rank-1)*3+(3 if chief else 0)
-		if _exam:
-			u.damage -= maxi(0,_rank-2)
+		var bonus: int = [3,5,6,7][_rank-1] if _exam else [3,5,9][_rank-1]
+		u.damage = int(data[2])+bonus+(3 if chief else 0)
 		u.armor = 2 if species=="golem" else 0
 		u.tactic = "kite" if u.range>110 else "flank" if species=="wolf" else "adaptive"
 		u.intent = "순찰"
@@ -653,6 +662,8 @@ func _rescue(u:Dictionary, ally:Dictionary, before:int, skill:String) -> void:
 func _interrupt(u:Dictionary, target:Dictionary) -> void:
 	if target.preparing.is_empty():
 		return
+	if target.preparing.has("point"):
+		metrics.interrupts += 1
 	target.preparing = {}
 	target.ready = maxi(target.ready,tick+5)
 	target.intent = "시전 차단"
@@ -677,12 +688,15 @@ func _apply(u: Dictionary, key: String, duration: int, power: int = 0, source: S
 func _status(u: Dictionary) -> String:
 	if u.hp<=0:
 		return "전투 불능"
+	if u.preparing.has("point"):
+		return u.intent
 	const LABELS := {"stun":"기절","root":"속박","mark":"표식","taunt":"도발",
 		"burn":"화상","bleed":"출혈","poison":"중독","slow":"둔화","weaken":"약화",
 		"expose":"약점","haste":"가속","counter":"반격","attack":"고무","thorn":"가시","sunder":"방어 감소"}
 	for key in LABELS:
 		if _has(u,key):
 			return LABELS[key]
+	if u.boss and u.enraged: return "광폭화"
 	if _inside(u.pos,cover):
 		return "엄폐"
 	if _inside(u.pos,mud):
@@ -691,6 +705,8 @@ func _status(u: Dictionary) -> String:
 
 func _log_event(u: Dictionary, t: Dictionary, skill: String, amount: int, kind: String) -> void:
 	var action: String = u.name
+	if _context.get("from")==u.id and _context.has("special"):
+		action += " · "+_context.special
 	var ultimate: bool = skill!="" and u.ultimate.get("id")==skill
 	if skill=="trait":
 		action+=" · "+Traits.Loadout.TRAITS[u.passive].name
@@ -728,6 +744,10 @@ func _damage(u: Dictionary, t: Dictionary, amount: int, skill: String = "") -> v
 	var absorbed := {}
 	var sources := {}
 	if skill=="":
+		var held := 0
+		if u.side==1 and _context.has("special") and t.tactic=="hold" and not _has(t,"stun"):
+			held = amount-ceili(amount*0.55)
+			amount -= held
 		if _has(u,"weaken"):
 			amount -= 4
 		if _has(u,"attack"):
@@ -738,7 +758,7 @@ func _damage(u: Dictionary, t: Dictionary, amount: int, skill: String = "") -> v
 			amount = roundi(amount*0.7)
 		if u.side==0 and t.target!=u.id:
 			amount += floori(_stat(u.stats,"협동")/5.0)
-		absorbed[t.id] = mini(t.armor,maxi(0,amount-1))
+		absorbed[t.id] = held+mini(t.armor,maxi(0,amount-1))
 		amount = maxi(1,amount-t.armor)
 	elif u.side==0 and u.magic.has(skill):
 		amount = roundi(amount*(0.8+_stat(u.stats,"감응")*0.02))
@@ -767,6 +787,12 @@ func _damage(u: Dictionary, t: Dictionary, amount: int, skill: String = "") -> v
 	if t.hp>t.max_hp*0.35:
 		t.rescued = false
 	t.hp -= harm
+	if t.boss and _rank>=2 and not t.enraged and t.hp>0 and t.hp*2<=t.max_hp:
+		t.enraged = true
+		t.speed *= 1.16
+		t.interval = maxi(7,t.interval-4)
+		t.damage += 3
+		t.special_at = mini(t.special_at,tick+12)
 	if t.side==0 and t.hp>0 and t.hp<=t.max_hp*0.35:
 		t.feats.desperate = 1
 	for owner in absorbed:
@@ -805,6 +831,8 @@ func _damage(u: Dictionary, t: Dictionary, amount: int, skill: String = "") -> v
 		if u.side==0:
 			metrics.kills += 1
 			u.feats.kills += 1
+			if t.boss:
+				u.feats.boss_finish = 1
 	if u.side==0 and harm>0 and u.hp>0:
 		Traits.hit(self,u,t)
 	if skill=="" and u.hp>0:
@@ -1175,6 +1203,11 @@ func _skill_target(u: Dictionary, skill: Dictionary, focus: Dictionary) -> Dicti
 			"archer":
 				if v.range>110: score += 400
 			"crowd": score += _nearby(v.pos,maxi(m.radius,100)).size()*500
+		if v.preparing.has("point") and m.target in ["focus","near","threat"]:
+			for effect in m.effects:
+				if effect[0] in ["stun","delay","silence"]:
+					score += 900
+					break
 		if score>best:
 			best = score
 			chosen = v
@@ -1337,9 +1370,55 @@ func _cast(u: Dictionary, focus: Dictionary, prepare:bool=false) -> bool:
 		return true
 	return false
 
+# Ground attacks commit to a point before the hit. Stuns and delays can
+# cancel them. A moving target can escape without the marker tracking it.
+func _telegraph(u:Dictionary, target:Dictionary, d:float) -> bool:
+	if _rank<2 or not (u.boss or u.species=="shaman") or tick<u.special_at or tick<u.ready:
+		return false
+	if d>(155 if u.boss else 237) or not clear_line(u.pos,target.pos) or _separated(u,target):
+		return false
+	var delay := 8 if u.boss else 7
+	u.preparing = {"to":target.id,"until":tick+delay,"windup":delay,
+		"point":target.pos,"radius":92 if u.boss else 73}
+	u.special_at = tick+(48 if u.enraged else 68)
+	u.intent = "강타 준비" if u.boss else "저주 준비"
+	u.facing = u.pos.direction_to(target.pos)
+	metrics.telegraphs += 1
+	return true
+
+func _area_strike(u:Dictionary, plan:Dictionary) -> void:
+	var count := 0
+	u.intent = "지면 강타" if u.boss else "쇠약의 저주"
+	u.ready = tick+maxi(7,u.interval-plan.windup)
+	_context = {"skill":"","from":u.id,"windup":plan.windup,"tick":tick,
+		"motion":"smash" if u.boss else "cast","special":u.intent}
+	for ally in _allies:
+		if ally.hp<=0 or u.hp<=0 or ally.pos.distance_to(plan.point)>plan.radius:
+			continue
+		if not clear_line(u.pos,ally.pos) or not clear_line(plan.point,ally.pos) or _separated(u,ally):
+			continue
+		count += 1
+		metrics.heavy_hits += 1
+		var harm := roundi(u.damage*(1.65 if u.boss else 0.72))
+		_damage(u,ally,harm)
+		if ally.hp>0:
+			if u.boss:
+				_push(ally,u.pos,32 if ally.tactic!="hold" else 9)
+			else:
+				_apply(ally,"mark",24,0,u.id)
+	if count==0:
+		metrics.dodges += 1
+		u.intent = "공격 빗나감"
+	_context = {}
+
 func _release(u:Dictionary) -> void:
 	var plan: Dictionary = u.preparing
 	var t: Dictionary = _by_id[plan.to]
+	if plan.has("point"):
+		if tick>=plan.until:
+			u.preparing = {}
+			_area_strike(u,plan)
+		return
 	if t.hp<=0 or (u.side==0 and _active.is_empty()):
 		u.preparing = {}
 		return
@@ -1410,8 +1489,20 @@ func _target(u: Dictionary, targets: Array) -> Dictionary:
 			score -= 78
 		if u.side==0 and (u.veteran or u.tactic=="hold") and v.target not in ["",u.id]:
 			score -= 64
-		if u.side==1 and v.weapon=="shield":
-			score -= 44
+		if u.side==1:
+			if _rank==1:
+				if v.weapon=="shield": score -= 44
+			else:
+				# Wolves pick off stragglers. Archers prioritise exposed
+				# healers and casters. Taunt above still takes precedence.
+				var hunter: bool = u.species in ["wolf","bat","shaman"]
+				var wounded: float = 1.0-float(v.hp)/v.max_hp
+				score -= wounded*(123 if hunter else 72)
+				if _has(v,"mark"): score -= 112
+				if hunter and (v.healing_done>0 or v.range>110): score -= 39
+				if hunter and not v.preparing.is_empty(): score -= 22
+				if u.range>110 and _inside(v.pos,cover): score += 52
+				if not clear_line(u.pos,v.pos): score += 90
 		if score<best:
 			best = score
 			chosen = v
@@ -1485,6 +1576,29 @@ func _basic(u: Dictionary, t: Dictionary) -> void:
 	elif u.weapon=="shield" and u.swings%3==1:
 		_apply(t,"taunt",22,0,u.id)
 
+# Mobile formations leave telegraphed ground hazards instead of chasing the
+# caster. Holding the line trades that footwork for impact reduction.
+func _evade(u:Dictionary, opponents:Array) -> bool:
+	if u.tactic=="hold" or _has(u,"root"):
+		return false
+	for caster in opponents:
+		var plan: Dictionary = caster.preparing
+		if not plan.has("point"): continue
+		var distance: float = u.pos.distance_to(plan.point)
+		if distance>plan.radius: continue
+		var speed: float = u.speed*(1.65 if u.tactic=="kite" or u.tactic=="flank" else 1.25)
+		if distance+speed*(plan.until-tick+1)<=plan.radius: continue
+		var axis: Vector2 = plan.point.direction_to(u.pos)
+		if axis==Vector2.ZERO: axis = caster.pos.direction_to(u.pos)
+		for angle: float in [0.0,0.65,-0.65]:
+			var destination: Vector2 = u.pos+axis.rotated(angle)*(plan.radius-distance+22)
+			if _open(destination) and clear_line(u.pos,destination,12):
+				u.intent = "위험 회피"
+				u.until = 0
+				_move(u,destination,speed)
+				return true
+	return false
+
 func _combat(u: Dictionary, opponents: Array) -> void:
 	var t := _target(u,opponents)
 	if t.is_empty():
@@ -1494,9 +1608,13 @@ func _combat(u: Dictionary, opponents: Array) -> void:
 	u.target = t.id
 	if u.side==0 and _cast(u,t,true):
 		return
+	if u.side==0 and _evade(u,opponents):
+		return
 	var d: float = u.pos.distance_to(t.pos)
 	var sight := clear_line(u.pos,t.pos) and not _separated(u,t)
 	var close: bool = d<=u.range and sight
+	if u.side==1 and sight and _telegraph(u,t,d):
+		return
 	if close and tick>=u.ready:
 		if u.side==1:
 			var delay := 5 if u.species=="golem" else 4 if u.species=="shaman" else 2

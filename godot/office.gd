@@ -33,6 +33,7 @@ func office():
 	label(391,327,"기술   %d"%p.known.size(),17,MINT)
 	attributes(p,59,372,115)
 	line_at(60,545,445)
+	btn(352,552,153,38,"속성별 재능",func(): mode="affinity",3,16)
 	label(59,561,"출전 무기   /   숙련도 · 적성",17,GOLD)
 	for i in 8:
 		var w=S.WEAPONS.keys()[i]
@@ -183,7 +184,8 @@ func skill_row(p,a,y):
 	var right=course_name(a.get("school",a.group))+"   ·   "+need+"   ·   "+a.attr+" %d 이상 가속   ·   "%a.bonusAt+("%d / %d"%[progress,a.need])
 	if known:
 		var tag=S.WEAPONS.get(a.element,S.MAGIC.get(a.element,""))
-		right=tag+"   /   재사용 %d초   /   기술 숙련 %d"%[a.cd,p.chronicle.mastery.get(a.id,0)]
+		if a.group=="magic": tag+=" "+S.Affinity.hint(p,a.element)
+		right=tag+"   /   재사용 %s초   /   기술 숙련 %d"%[S.Affinity.adapt(p,a).cd,p.chronicle.mastery.get(a.id,0)]
 		if Loadout.supports(a,p.passive): right+="    /    "+Loadout.TRAITS[p.passive].name+" 연계"
 	label(727,y+10,right,14,MINT if known else BLUE,487)
 	paragraph(552,y+37,a.desc,662,15,FAINT,20)
@@ -223,7 +225,7 @@ func catalogue():
 	if browsing:
 		for i in 16:
 			var key=groups.keys()[i]
-			btn(469+(i%8)*118,316+int(i/8.0)*44,108,37,groups[key],func(): element=key; page=0,3 if key==element else 0,16)
+			btn(469+(i%8)*118,316+int(i/8.0)*44,108,37,groups[key]+(" "+S.Affinity.hint(p,key) if key in S.MAGIC else ""),func(): element=key; page=0,3 if key==element else 0,16)
 		items=s.skills.values().filter(func(a): return a.element==element)
 		items.sort_custom(func(a,b): return a.need<b.need)
 		count=4
@@ -338,3 +340,34 @@ func graduation():
 		var path=S.PATHS.keys()[i]
 		var rule=["1년 계약   +40 G","1년 이적   +%d G"%(90+p.known.size()),"1년 이적   +%d G"%(75+p.known.size()),"후배의 훈련 효율 +4%","원정 동행 및 정기 수익"][i]
 		btn(615,314+i*88,787,68,S.PATHS[path]+"        /        "+rule,func(): s.assign(path); home(); commit(),0 if path in s.choices() else -1,20)
+
+func affinity_panel(p):
+	buttons.clear()
+	draw_rect(Rect2(0,0,1440,900),Color(0.01,0.02,0.06,0.83))
+	box(187,87,1066,724,PANEL,EDGE)
+	label(231,122,p.name+"   /   속성별 재능",26,GOLD,-1,0,true)
+	label(232,175,"관련 수업이나 실전으로 한 번 관찰하면 단서가 생기고, 세 번 관찰하면 등급이 드러납니다.",17,FAINT)
+	var columns=[250,398,547,674,801,934,1094]
+	for i in columns.size():
+		label(columns[i],230,["속성","수업","관찰","재능","습득","마나 소모","재사용"][i],16,BLUE)
+	for i in 8:
+		var key=S.MAGIC.keys()[i]
+		var y=276+i*49
+		var spells=s.skills.values().filter(func(a):return a.element==key)
+		var n=spells.filter(func(a):return a.id in p.known).size()
+		var course=S.Affinity.COURSES.keys().filter(func(k):return key in S.Affinity.COURSES[k]).front()
+		var grade=S.Affinity.hint(p,key)
+		var known=grade in S.Affinity.MANA
+		if i%2==0: draw_rect(Rect2(226,y-8,988,45),INK)
+		icon(spells.front(),245,y-3,34)
+		label(293,y,S.MAGIC[key],17,WHITE)
+		label(398,y,S.COURSES[course],16,WHITE)
+		label(547,y,"%d / 3"%mini(3,p.observations[key]),16,FAINT)
+		label(674,y,grade,17,GOLD if grade in ["유망","S","A"] else WHITE,-1,0,true)
+		label(801,y,"%d / %d"%[n,spells.size()],16,WHITE)
+		label(934,y,"%d%%"%roundi(100*S.Affinity.MANA[grade]) if known else "—",16,MINT)
+		label(1094,y,"%d%%"%roundi(100*S.Affinity.COOLDOWN[grade]) if known else "—",16,MINT)
+	line_at(229,674,982)
+	label(231,700,"재능이 높을수록 학습과 숙련이 빨라집니다. 수치는 기본값 대비 비율입니다.",16,FAINT)
+	label(231,741,"도감에서 마법을 집중 훈련으로 지정하면 원정에서도 그 속성을 연습합니다.",16,BLUE)
+	btn(1018,701,189,61,"원장실",func(): mode="office",3)

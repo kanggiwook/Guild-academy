@@ -147,6 +147,8 @@ func collect(p,r,skills):
 		var mastery=p.chronicle.mastery[id]
 		var why="%s 숙련 %d"%[source.name,mastery]
 		var weight=4+sqrt(mastery)*1.65
+		if source.group=="magic" and p.get("affinities",{}).get(m.element) in ["S","A"]:
+			weight*=1.25
 		for axis in ["element","area","move","attack","link","target"]:
 			if m[axis] in ["ally","none","focus","stand","single","strike","drain"]: continue
 			vote(axis,m[axis],weight,why)
@@ -155,7 +157,8 @@ func collect(p,r,skills):
 			if op[0] in ["burn","poison","bleed"]: vote("link","wound",weight,why)
 			if op[0]=="mark": vote("link","mark",weight,why)
 	var event=r.event.highlight.get("kind","practice")
-	var cue={"rescue":["condition","crisis"],"counter":["condition","blocked"],"guard":["target","threat"],
+	var cue={"boss":["target","strong"],"stand":["target","threat"],"tide":["area","circle"],
+		"rescue":["condition","crisis"],"counter":["condition","blocked"],"guard":["target","threat"],
 		"dash":["move","dash"],"push":["effect","push"],"clutch":["condition","desperate"],
 		"combo":["attack","burst"],"return":["move","retreat"],"interrupt":["condition","interrupt"]}
 	if event in cue: vote(cue[event][0],cue[event][1],36,"깨달음의 순간")

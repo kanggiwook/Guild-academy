@@ -64,6 +64,7 @@ func menu_return():
 	archive_tab=0
 
 func research_banner(p):
+	if p.has("growth") and p.growth.pending: return "궁극기 진화 가능"
 	match p.research.get("stage",""):
 		"spark": return "새로운 깨달음"
 		"seeking": return "다음 영감을 기다리는 중"
@@ -105,8 +106,11 @@ func workshop():
 	var p=past_member if past_member else g.group[who]
 	var r=p.research
 	var stage=r.get("stage","")
+	var pending=p.has("growth") and not p.growth.pending.is_empty()
+	var evolving=mode=="evolution" or (pending and not r.seen and mode=="research")
 	var heading="고유기 연구"
-	if mode=="blueprint": heading="고유기 설계"
+	if evolving: heading="궁극기 진화" if pending else "궁극기 성장"
+	elif mode=="blueprint": heading="고유기 설계"
 	elif mode=="records": heading="개인 전투 기록"
 	elif stage=="spark": heading="새로운 깨달음"
 	elif stage=="ready": heading="고유 궁극기" if r.seen else "고유 기술 창안 성공"
@@ -114,8 +118,10 @@ func workshop():
 	label(37,152,"창안자   /   "+p.name,22,WHITE,-1,0,true)
 	label(37,194,"학생마다 한 가지 고유기를 창안합니다. 액티브와 별도로 조건이 맞을 때 발동합니다.",16,FAINT)
 	btn(856,155,168,57,"전투 기록",func(): history_page=0; go("records"),2 if mode=="records" else 0)
-	btn(1035,155,168,57,"고유기",func(): go("research"),2 if mode!="records" else 0)
-	var back="명부로" if past_member else ("다음에 결정" if stage=="spark" else "계속")
+	btn(1035,155,168,57,"고유기",func():
+		if pending: r.seen=true
+		go("research"),2 if mode!="records" and not evolving else 0)
+	var back="명부로" if past_member else ("다음에 결정" if stage=="spark" or pending else "계속")
 	btn(1215,155,188,57,back,finish_view,3)
 	hero_summary(p)
 	box(444,246,960,625)
@@ -125,23 +131,14 @@ func workshop():
 		records(p)
 	elif stage=="spark":
 		insight(p)
-	elif stage=="seeking":
-		center(444,425,960,"다음 영감을 기다리는 중",26,GOLD,true)
-		center(444,503,960,"수업과 실전으로 새로운 기술을 익힌 뒤, 다음 원정에서 연구 방향을 찾아보세요.",18)
-		center(444,561,960,"다음 승리에서 살아남으면 전투 기록과 현재 무기를 바탕으로 다시 제안합니다.",17,MINT)
+	elif evolving:
+		growth_panel(p)
 	elif stage=="work":
 		progress(p)
 	elif stage=="ready":
 		creation(p)
 	else:
-		center(444,329,960,"아직 발견하지 못한 가능성",29,GOLD,true)
-		center(444,407,960,"원정과 분기 실습에서 어떻게 싸웠는지가 연구 주제를 결정합니다.",19)
-		var total=p.chronicle.totals.get("battles",0)
-		bar(637,496,572,9,minf(total/2.0,1.0))
-		center(444,529,960,"참전 %d회   ·   실전에서 두 번 이상 싸우고 살아남아 승리하세요."%total,17,MINT)
-		center(444,597,960,"위기 동료 구조, 적 시전 차단, 빈사 생존 승리는 첫 전투에도 영감을 줍니다.",16,FAINT)
-		center(444,664,960,"영감이 생기면 연구 방향을 정하거나 학생 스스로 결정하게 할 수 있습니다.",16,FAINT)
-		if not past_member: btn(775,762,300,54,"기술과 특성",func(): go("skills"),3)
+		requirements(p)
 	if mode=="naming":
 		buttons.clear()
 		draw_rect(Rect2(0,0,1440,900),Color(0.01,0.02,0.06,0.83))
@@ -206,7 +203,7 @@ func insight(p):
 	inspiration_line(r)
 	label(475,437,"연구 방향을 하나 선택하세요",18,WHITE,-1,0,true)
 	label(819,439,"약 3~5주   ·   수업 병행",15,FAINT,279,2)
-	btn(1128,430,244,42,"제안 포기 · 다음 승리에 갱신",func():
+	btn(1128,430,244,42,"제안 포기 · 다음 사건 대기",func():
 		Research.skip(p)
 		commit()
 		home(),0,15)
@@ -317,11 +314,15 @@ func creation(p):
 	label(478,706,"개인 특화",16,MINT)
 	label(588,706,a.refinement,16,WHITE)
 	label(478,751,r.event.date+"    /    "+Research.event_text(r.event),15,FAINT,892)
-	label(478,810,"다음 전투부터 발동 조건과 자원이 충족되면 자동으로 사용합니다.",17,MINT)
+	var growth=p.growth
+	var threshold=Research.Evolution.threshold(growth.level+1)
+	label(478,797,"숙련 Lv.%d    ·    실전 발동 %d / %d회"%[growth.level,growth.uses,threshold],17,MINT)
+	bar(478,836,580,7,growth.uses/float(threshold))
+	btn(1114,792,250,58,"진화 선택" if growth.pending else "성장 · 진화",func(): go("evolution"),1 if growth.pending else 3)
 
 func module_detail():
-	var skill=s.skills[module_id]
 	var p=g.group[who]
+	var skill=S.Affinity.adapt(p,s.skills[module_id])
 	buttons.clear()
 	draw_rect(Rect2(0,0,1440,900),Color(0.01,0.02,0.06,0.83))
 	box(210,133,1020,641,PANEL,EDGE)
@@ -331,3 +332,61 @@ func module_detail():
 	line_at(268,291,900)
 	module_lines(skill,270,330,907)
 	btn(264,665,907,59,"기술 목록으로",func(): mode="skills",3)
+
+func requirements(p):
+	var progress_data=Research.progress(p)
+	center(444,287,960,"결정적인 순간을 기다리는 중" if progress_data.ready else "고유기를 창안하려면",26,GOLD,true)
+	center(444,342,960,"실전에 쓴 기술 두 가지를 깊이 익히고, 여러 주에 걸쳐 전투 경험을 쌓으세요.",17,FAINT)
+	for i in 4:
+		var y=411+i*63
+		var title="실전 참전" if i==0 else "출전한 주"
+		var current=progress_data.battles if i==0 else progress_data.weeks
+		var need=Research.MIN_BATTLES if i==0 else Research.MIN_WEEKS
+		if i>=2:
+			title="실전 기술 %d 숙련"%(i-1)
+			current=0
+			need=Research.MASTERY[i-2]
+			if progress_data.ids.size()>i-2:
+				var id=progress_data.ids[i-2]
+				title=s.skills[id].name+" 숙련"
+				current=p.chronicle.mastery[id]
+		label(514,y,title,17,WHITE,245)
+		bar(765,y+10,414,8,minf(1,current/float(need)),MINT if current>=need else GOLD)
+		label(1182,y,"%d / %d"%[current,need],17,MINT if current>=need else WHITE,136,2)
+	line_at(512,667,818)
+	center(444,690,960,"네 조건을 채운 뒤 특별한 활약을 펼치고 살아남아 승리해야 영감을 얻습니다.",17,MINT)
+	center(444,729,960,"위기 동료 구조 · 우두머리 결정타 · 빈사 생존 · 한 전투에서 시전 2회 차단 등",16,FAINT)
+	if not past_member: btn(775,789,300,54,"기술과 특성",func(): go("skills"),3)
+
+func growth_panel(p):
+	var growth=p.growth
+	var next=Research.Evolution.threshold(growth.level+1)
+	icon(p.ultimate,484,280,66)
+	label(573,280,p.ultimate.name,22,GOLD,500,0,true)
+	label(573,321,"숙련 Lv.%d   ·   실전 발동 %d회    /    다음 숙련 %d회"%[growth.level,growth.uses,next],17,MINT)
+	label(1098,286,"주 효과 +%d%%"%(5*growth.level),19,WHITE,248,2)
+	bar(482,371,878,8,growth.uses/float(next))
+	label(484,406,"실전에서 발동할 때마다 성장합니다. 짝수 레벨에 효과를 추가하거나 강화할 수 있습니다.",17,WHITE)
+	var learned=[]
+	for key in growth.ranks:
+		learned.append("%s %d단계"%[Research.Evolution.NAMES[key],growth.ranks[key]])
+	label(484,451,"진화   ·   "+("아직 없음" if not learned else "    /    ".join(learned)),17,BLUE)
+	if growth.pending and not past_member:
+		label(484,508,"전투 습관을 반영한 제안   /   하나를 선택하면 영구 적용됩니다. 추가 효과는 최대 두 종류입니다.",16,GOLD)
+		for i in growth.pending.size():
+			var key=growth.pending[i]
+			var rank=growth.ranks.get(key,0)+1
+			var y=560+i*79
+			var hot=hotspot(482,y,880,68,func():
+				if s.evolve(p,key):
+					commit()
+					go("research"))
+			box(482,y,880,68,TILE if hot else INK,GOLD if hot else EDGE)
+			label(507,y+20,"%s   %d단계"%[Research.Evolution.NAMES[key],rank],18,GOLD)
+			label(735,y+21,Research.Evolution.detail(key,rank),17,WHITE)
+			label(1251,y+21,"강화  >" if rank>1 else "추가  >",16,MINT)
+	else:
+		label(484,510,"다음 진화   ·   누적 %d회 발동"%Research.Evolution.threshold((growth.decisions+1)*2),18,GOLD)
+		for i in mini(5,growth.history.size()):
+			label(484,563+i*42,growth.history[i],16,WHITE,856)
+		btn(1102,784,255,55,"고유기로 돌아가기",func(): go("research"),3)

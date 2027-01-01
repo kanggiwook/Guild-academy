@@ -26,6 +26,14 @@ func fight(s):
 	while not sim.finished: sim.step()
 	return sim
 
+func experienced(p):
+	p.chronicle.totals.battles=20
+	for i in 10: p.chronicle.weeks[str(i)]=true
+	for id in ["bash","bulwark"]:
+		if id not in p.known: p.known.append(id)
+		p.chronicle.casts[id]=6
+		p.chronicle.mastery[id]=80 if id=="bash" else 50
+
 func campaign():
 	var s=school()
 	var g=s.g
@@ -40,6 +48,9 @@ func campaign():
 	s.resolve_battle(second.success,second.units)
 	for i in 3:
 		var p=g.group[i]
+		check(not p.research and p.chronicle.weeks.size()==1,"two rooms in one week cannot inspire")
+		experienced(p)
+		Research.record(p,{"hp":40,"max_hp":80,"feats":{"boss_finish":1}},true,"결정타",s.skills)
 		if not check(p.research.get("stage")=="spark","post-combat insight "+p.name): return
 		check(p.research.choices.size()==3 and not p.research.seen,"three research directions")
 		check(not s.start_research(p,"missing"),"reject invalid choice")
@@ -100,6 +111,8 @@ func variations():
 		u.highlight={"kind":{"guardian":"rescue","breaker":"push","mirror":"counter"}[key],"ally":"에르만","hp":7,"tick":50}
 		Research.record(p,u,false,"패배",s.skills)
 		check(p.research.is_empty() and p.chronicle.totals.battles==1,"defeat retained without victory bonus")
+		experienced(p)
+		if key=="mirror": u.feats.counters=3
 		Research.record(p,u,true,"물안개 수로",s.skills)
 		var plan=p.research.drafts.first
 		if key=="guardian": check(plan.condition=="crisis" and plan.target=="attacker","intercept a threat")
@@ -120,14 +133,19 @@ func variations():
 		check(p.chronicle.mastery.bash==100,"mastery cap")
 	var new_p=s.g.group[0].duplicate(true)
 	Research.record(new_p,{"hp":7,"max_hp":100,"feats":{}} ,true,"첫 실습",s.skills)
-	check(new_p.research.event.highlight.kind=="clutch","early inspiration")
+	check(not new_p.research,"no early inspiration")
+	experienced(new_p)
+	Research.record(new_p,{"hp":7,"max_hp":100},true,"빈사 승리",s.skills)
+	check(new_p.research.event.highlight.kind=="clutch","decisive moment after qualification")
 
 	check(Research.skip(new_p),"decline before committing")
 	new_p.weapon="bow"
 	Research.record(new_p,{"hp":0},false,"실패",s.skills)
 	check(new_p.research.stage=="seeking","wait for a victory")
 	Research.record(new_p,{"hp":90,"max_hp":100},true,"다음 승리",s.skills)
-	check(new_p.research.stage=="spark" and new_p.research.weapon=="bow" and new_p.research.event.date=="다음 승리","new situation and weapon")
+	check(new_p.research.stage=="seeking","a routine victory cannot renew a proposal")
+	Research.record(new_p,{"hp":7,"max_hp":100},true,"새로운 위기",s.skills)
+	check(new_p.research.stage=="spark" and new_p.research.weapon=="bow" and new_p.research.event.date=="새로운 위기","new situation and weapon")
 	check(Research.start(new_p,"self") and not Research.skip(new_p),"cannot abandon ongoing research")
 
 func legacy():
@@ -138,7 +156,7 @@ func legacy():
 		for key in ["chronicle","research","ultimate"]: p.erase(key)
 	var other=School.new()
 	check(s.save_game(save) and other.resume(save),"legacy v10")
-	check(other.g.version==12 and other.g.guides.is_empty() and other.g.group[0].chronicle.totals.is_empty(),"upgrade")
+	check(other.g.version==13 and other.g.guides.is_empty() and other.g.group[0].chronicle.totals.is_empty(),"upgrade")
 	check(other.g.group[0].decks==s.g.group[0].decks,"preserve original skills")
 
 func edit_and_resume():
@@ -147,6 +165,7 @@ func edit_and_resume():
 	var sample={"hp":40,"max_hp":80,"cast_counts":{"bash":4,"chain":3,"fireball":5},
 		"feats":{"crowded":3,"magic":5,"blocks":5,"multi":4,"guards":2,"rescues":1,"ranged":12,"desperate":1},
 		"highlight":{"kind":"rescue","ally":"라울","hp":7,"tick":50}}
+	experienced(p)
 	Research.record(p,sample,true,"첫 수로",s.skills)
 	var copy=School.new()
 	check(s.save_game(save) and copy.resume(save) and s.g==copy.g,"proposals and evidence survive save")
@@ -185,6 +204,7 @@ func edit_and_resume():
 	check(r.design.effect=="burn","research freezes an independent copy")
 	for i in 5: Research.advance(p,[1,0,1],1,"shield")
 	p.ultimate=s.craft(p)
+	Research.Evolution.initialise(p)
 	check(p.ultimate.modules.effects[1][0]=="burn" and p.ultimate.modules.area=="chain","edited combination reaches combat")
 	check(s.save_game(save) and copy.resume(save) and copy.g==s.g,"resume crafted combination")
 
@@ -195,7 +215,8 @@ func independent_evidence():
 	for i in 32:
 		# Same face, stats, weapon, seed, total damage and room. Only behaviour varies.
 		var p=s.g.group[0].duplicate(true)
-		var stats={"blocks":20 if i&1 else 0,"multi":14 if i&2 else 0,"dashes":14 if i&4 else 0,
+		experienced(p)
+		var stats={"boss_finish":1,"blocks":20 if i&1 else 0,"multi":14 if i&2 else 0,"dashes":14 if i&4 else 0,
 			"pushes":12 if i&8 else 0,"returns":20 if i&16 else 0,"damage":100}
 		for j in 2:
 			Research.record(p,{"hp":60,"max_hp":70,"feats":stats,"cast_counts":{"bash":1}},true,"같은 방",s.skills)
@@ -227,7 +248,7 @@ func legacy_eleven():
 	copy.advance()
 	check(copy.g.group[0].ultimate.archetype=="guardian","finish previously paid project")
 	check(copy.g.group[1].ultimate==g.group[1].ultimate,"existing renamed skill unchanged")
-	check(copy.g.group[2].research.drafts.size()==3 and copy.start_research(copy.g.group[2],"self"),"uncommitted v11 inspiration receives new drafts")
+	check(not copy.g.group[2].research,"uncommitted legacy proposal waits for a qualifying event")
 
 func _initialize():
 	edit_and_resume()

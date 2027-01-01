@@ -342,10 +342,78 @@ func _test_party() -> void:
 		_check(sim.finished and not sim.success and sim.units[0].hp>0,"veteran alone cannot continue")
 	sim.setup(635,_party(45,14,false),"citadel",4,true,true)
 	_run(sim)
+	if not sim.success:
+		print("Final exam: ",sim.metrics," survivors ",sim.units.filter(func(u): return u.hp>0).map(func(u): return [u.name,u.hp,u.max_hp]))
 	_check(sim.success and sim.metrics.cleared==5,"trained party failed final exam")
 	sim.setup(635,_party(2,1,false),"citadel",4,true,true)
 	_run(sim)
 	_check(not sim.success and sim.tick<sim.limit,"untrained party should be defeated in final exam")
+
+func _test_pressure() -> void:
+	var sim = Battle.new()
+	sim.setup(334,_party(28,12,false),"ruins",2,true)
+	sim.blocks.clear()
+	sim.cover.clear()
+	sim.mud.clear()
+	var boss = sim.packs.back().members[0]
+	var front = sim.units[0]
+	var archer = sim.units[1]
+	var tank = sim.units[2]
+	boss.pos=Vector2(800,640)
+	front.pos=Vector2(680,640)
+	archer.pos=Vector2(650,640)
+	tank.pos=Vector2(680,700)
+	sim._active=[boss]
+	sim._combat(boss,[front])
+	_check(boss.preparing.has("point") and boss.preparing.windup==8,"boss must warn before impact")
+	_check(sim._evade(archer,[boss]) and archer.pos.x<650,"mobile archer avoided danger")
+	_check(not sim._evade(tank,[boss]),"holding defenders must not abandon the line")
+	sim._apply(boss,"stun",6,0,front.id)
+	_check(boss.preparing.is_empty() and sim.metrics.interrupts==1 and front.feats.interrupts==1,"interrupted windup")
+	sim.tick+=75
+	sim._combat(boss,[front])
+	for ally in sim._allies:
+		ally.pos.x-=160
+	sim.tick+=8
+	sim._release(boss)
+	_check(sim.metrics.dodges==1 and sim.metrics.heavy_hits==0,"ground attack followed a moving target")
+	sim.tick+=75
+	front.pos=Vector2(680,640)
+	tank.pos=Vector2(680,700)
+	front.armor=0
+	tank.armor=0
+	sim._combat(boss,[front])
+	sim.tick+=8
+	sim._release(boss)
+	_check(sim.metrics.heavy_hits==2 and front.max_hp-front.hp>tank.max_hp-tank.hp,"hold should reduce area damage")
+	_check(tank.feats.blocks==1 and tank.feats.blocked>0,"credit absorbed area damage to the front line")
+	_check(archer.hp==archer.max_hp,"area attack hit an ally outside its radius")
+	var initial_damage: int = boss.damage
+	sim._damage(front,boss,ceili(boss.max_hp*0.51),"test")
+	_check(boss.enraged and boss.damage>initial_damage,"missing half-health phase")
+	sim._damage(front,boss,boss.hp,"test")
+	sim._damage(archer,boss,10,"test")
+	_check(front.feats.boss_finish==1 and not archer.feats.get("boss_finish",0),"finisher must belong to the lethal hit")
+	var hunter=sim._enemies[0]
+	hunter.species="bat"
+	hunter.range=189
+	hunter.pos=Vector2(800,640)
+	archer.pos=Vector2(650,640)
+	archer.hp=22
+	archer.healing_done=5
+	tank.pos=Vector2(690,640)
+	_check(sim._target(hunter,[archer,tank]).id==archer.id,"hunter ignored exposed back line")
+	sim._apply(hunter,"taunt",12,0,tank.id)
+	_check(sim._target(hunter,[archer,tank]).id==tank.id,"taunt must override focus")
+	hunter.species="shaman"
+	sim._combat(hunter,[archer,tank])
+	_check(hunter.preparing.get("point")==tank.pos,"taunt redirected curse")
+	sim.tick+=7
+	sim._release(hunter)
+	_check(sim._has(tank,"mark"),"shaman did not mark exposed target")
+	sim.setup(99,_party(),"canal",1,true)
+	var first_boss=sim.packs.back().members[0]
+	_check(not sim._telegraph(first_boss,sim.units[0],45),"tutorial mission should not have ground hazards")
 
 func _init() -> void:
 	for s in JSON.parse_string(FileAccess.get_file_as_string("res://skills.json")):
@@ -356,6 +424,7 @@ func _init() -> void:
 	_test_skills()
 	_test_replay()
 	_test_party()
+	_test_pressure()
 	if "--balance" in OS.get_cmdline_user_args():
 		_balance(12)
 	print("Godot battle checks: ",errors," failures")

@@ -78,7 +78,8 @@ func guild():
 		line_at(x+20,702,290)
 		center(x,719,330,("동행 확정" if i==3 else ("부상 회복 중" if unavailable else ("출전   ·   선택 해제" if active else "수업   ·   출전 선택"))),17,MINT if active else FAINT)
 	btn(36,813,238,62,"원장실",func(): home())
-	label(315,831,"발견한 무리와 자동 교전합니다. 학생이 모두 쓰러지면 철수합니다.",17,FAINT)
+	label(312,811,"발견한 무리와 자동 교전합니다. 학생이 모두 쓰러지면 철수합니다.",16,FAINT)
+	label(312,845,"위험 2 이상   ·   붉은 원은 강타와 저주 예고입니다. 기절과 시전 차단으로 끊을 수 있습니다.",15,GOLD)
 	btn(1025,813,379,62,"%d인 파티 출발    >"%(party_ids.size()+1),func():
 		if s.depart(offer,party_ids): home(); commit(),1 if party_ids else -1,21)
 
@@ -122,6 +123,8 @@ func take_frame():
 	var units={}
 	for u in battle.units:
 		units[u.id]={"pos":u.pos,"hp":u.hp,"dir":u.facing.x,"intent":u.intent,"status":u.status,"shield":u.shield,"target":u.target}
+		if u.side==1 and u.preparing.has("point"):
+			units[u.id].warning=u.preparing.duplicate()
 		if u.side==0:
 			for key in ["energy","max_energy","mana","max_mana","ultimate_casts"]:
 				units[u.id][key]=u.get(key,0)
@@ -235,6 +238,16 @@ func paint_units():
 	var view=Rect2(cam-VIEW.size/(2*arena.scale),VIEW.size/arena.scale)
 	var bars=[]
 	vfx.floor_pass(actors,visuals.visible,playtime,positions)
+	for state in frame.units.values():
+		if not state.has("warning"): continue
+		var w=state.warning
+		var progress=clampf(1.0-(w.until-playtime)/float(w.windup),0,1)
+		actors.draw_circle(w.point,w.radius,Color(0.94,0.12,0.04,0.12+progress*.13))
+		actors.draw_arc(w.point,w.radius,0,TAU,48,Color("d94b33"),2)
+		actors.draw_arc(w.point,w.radius,-PI/2,TAU*progress-PI/2,48,Color("ffe097"),4)
+		for i in 4:
+			var dir=Vector2.from_angle(PI*i/2)
+			actors.draw_line(w.point+dir*5,w.point+dir*13,Color("ffdfbd"),2)
 	for u in units:
 		var v=frame.units[u.id]
 		var pos=positions[u.id]

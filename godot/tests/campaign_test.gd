@@ -38,14 +38,15 @@ func _initialize():
 		school.g.selected=[0,1,9]
 		if not check(school.enroll() and school.depart(0,[0,1,2]),"deployment failed"): return
 		if not checkpoint(): return
-		for turn in 150:
+		for turn in 300:
 			var g=school.g
 			if g.trip:
 				var before=g.week
 				school.advance()
 				if not check(before==g.week,"advanced while deployed"): return
 				var choices=g.trip.rooms[g.trip.room]
-				if "보물" in choices: school.room_action("보물")
+				if "전투" in choices: fight()
+				elif "보물" in choices: school.room_action("보물")
 				elif "야영" in choices: school.room_action("야영")
 				else: fight()
 			elif g.event:
@@ -54,7 +55,7 @@ func _initialize():
 				decisions+=1
 			elif g.week==53: break
 			elif g.week%13==0: fight()
-			else: school.advance()
+			elif g.week%2==0 or not school.depart(0,[0,1,2]): school.advance()
 		if not check(school.g.week==53 and school.g.group[0].merit>=school.g.group[1].merit,"graduation failed"): return
 		school.assign("royal")
 		if not checkpoint(): return
