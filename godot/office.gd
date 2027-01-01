@@ -9,7 +9,7 @@ func student_tabs():
 		var x=36+i*264
 		var hot=hotspot(x,136,249,96,func():
 			who=i
-			if mode=="skills": element=p.weapon; page=0)
+			if mode=="skills": element="learned"; page=0; edit_slot=-1; pending_skill="")
 		box(x,136,249,96,TILE if who==i or hot else PANEL,GOLD if who==i else EDGE)
 		hero(p,x+46,220,1.7)
 		label(x+97,149,p.name,20,WHITE,-1,0,true)
@@ -68,16 +68,23 @@ func office():
 	for j in 4:
 		var t=S.TACTICS.keys()[j]
 		btn(690+j*173,629,163,41,S.TACTICS[t],func(): p.tactic=t; commit(),2 if p.tactic==t else 0,17)
+	var ids=p.decks[p.weapon]
+	label(574,682,"액티브    %d / 3"%ids.size(),15,FAINT)
 	for j in 3:
-		var ids=p.slots.get(p.weapon,[]) if j<2 else p.slots.get("magic",[])
-		var idx=j if j<2 else 0
-		var x=574+j*183
-		if idx<ids.size():
-			var skill=s.skills[ids[idx]]
-			icon(skill,x,713,40)
-			label(x+50,717,skill.name,16,WHITE,123)
-		else: label(x,716,"빈 "+("마법" if j==2 else "무기")+" 슬롯",16,FAINT)
-	btn(1133,705,243,54,"기술 도감 · 장착",func(): go("skills"),3)
+		var x=574+j*154
+		if j<ids.size():
+			var skill=s.skills[ids[j]]
+			icon(skill,x,721,34)
+			label(x+43,727,skill.name,15,WHITE,110)
+		else:
+			box(x,721,34,34,INK,EDGE)
+			center(x,727,34,j+1,15,FAINT)
+			label(x+42,727,"빈 슬롯",15,FAINT)
+	var entry=Loadout.TRAITS[p.passive]
+	label(1041,682,"패시브",15,MINT)
+	icon(s.skills[entry.icon],1041,721,34)
+	label(1085,727,entry.name,15,MINT,116)
+	btn(1213,701,163,58,"기술과 특성",func(): go("skills"),3)
 	label(37,818,"최근 소식",16,GOLD)
 	label(37,848,g.log.front(),17,FAINT,740)
 	btn(815,818,223,60,"기록 보기",func(): archive_tab=1; go("archive"))
@@ -89,45 +96,149 @@ func office():
 			commit()
 			if s.notes: info("   /   ".join(s.notes).left(64)),1,21)
 
+func deck_choice(p,id):
+	var deck=p.decks[p.weapon]
+	var index=edit_slot if edit_slot>=0 else deck.size()
+	if id in deck and edit_slot<0: index=0
+	if index>=3:
+		pending_skill="" if id==pending_skill else id
+		return
+	pending_skill=""
+	if Loadout.equip(p,s.skills,id,index):
+		edit_slot=-1
+		commit()
+	else: info("해당 무기를 원장실에서 먼저 선택하세요.")
+
+func deck_panel(p):
+	var deck=p.decks[p.weapon]
+	box(36,251,412,625)
+	label(58,268,"액티브   %d / 3"%deck.size(),21,GOLD,-1,0,true)
+	label(276,274,S.WEAPONS[p.weapon]+" 장착 중",16,BLUE,149,2)
+	label(58,312,"발동할 수 있는 기술 중 위쪽을 먼저 사용합니다.",15,FAINT)
+	for i in 3:
+		var y=354+i*79
+		var filled=i<deck.size()
+		var hot=hotspot(56,y,371,70,func():
+			if pending_skill:
+				edit_slot=i
+				deck_choice(p,pending_skill)
+				return
+			edit_slot=-1 if edit_slot==i else mini(i,deck.size())
+			element="learned"
+			page=0)
+		box(56,y,371,70,TILE if hot else INK,GOLD if i==edit_slot else EDGE)
+		center(57,y+21,42,"%02d"%(i+1),16,GOLD)
+		if filled:
+			var skill=s.skills[deck[i]]
+			icon(skill,103,y+13,44)
+			label(162,y+7,skill.name,17,WHITE,194,0,true)
+			label(162,y+36,S.WEAPONS.get(skill.element,S.MAGIC.get(skill.element,""))+"   ·   재사용 %d초"%skill.cd,14,FAINT)
+			btn(357,y+15,59,40,"해제",func(): deck.remove_at(i); edit_slot=-1; pending_skill=""; commit(),0,14)
+		else: label(103,y+21,"빈 슬롯   ·   기술 선택",16,FAINT)
+	if pending_skill:
+		label(58,591,s.skills[pending_skill].name+" 배치   ·   왼쪽에서 교체할 자리를 고르세요.",14,GOLD)
+	else: label(58,591,"교체할 자리를 고르고 오른쪽에서 기술을 선택하세요." if edit_slot<0 else "%d번 교체 중   ·   같은 자리를 누르면 취소"%(edit_slot+1),14,GOLD if edit_slot>=0 else FAINT)
+	line_at(59,631,364)
+	var entry=Loadout.TRAITS[p.passive]
+	var enabled=Loadout.compatible(deck,s.skills,p.passive)
+	label(59,650,"패시브   1 / 1",19,MINT,-1,0,true)
+	var suggested=Loadout.suggested(p,s.skills)
+	if suggested and suggested!=deck:
+		btn(199,644,106,40,"연계 장착",func():
+			p.decks[p.weapon]=suggested
+			edit_slot=-1
+			pending_skill=""
+			commit(),3,15)
+	btn(315,644,110,40,"특성 변경",func(): element="traits"; page=0; edit_slot=-1; pending_skill="",2,15)
+	icon(s.skills[entry.icon],60,705,43)
+	label(120,702,entry.name,19,WHITE,-1,0,true)
+	label(120,731,"발동 조건 충족 가능" if enabled else "연계 기술 장착 권장",14,MINT if enabled else GOLD)
+	paragraph(59,774,entry.effect,357,16,FAINT,23)
+
+func trait_row(p,key,y):
+	var data=Loadout.TRAITS[key]
+	var owned=Loadout.compatible(p.known,s.skills,key)
+	var equipped=key==p.passive
+	var ready=Loadout.compatible(p.decks[p.weapon],s.skills,key)
+	box(469,y,935,87,PANEL,MINT if equipped else EDGE)
+	icon(s.skills[data.icon],486,y+18,49)
+	label(553,y+8,data.name,18,GOLD,-1,0,true)
+	label(749,y+10,("현재 조합과 연계 가능" if ready else "습득 완료  ·  "+data.need) if owned else "해금 조건   /   "+data.need,15,MINT if ready else FAINT)
+	paragraph(554,y+36,data.effect,662,15,WHITE,20)
+	btn(1234,y+18,151,50,"장착 중" if equipped else ("특성 선택" if owned else "미습득"),func():
+		if Loadout.equip_passive(p,s.skills,key): commit(),2 if equipped else (0 if owned else -1),16)
+
+func skill_row(p,a,y):
+	var known=a.id in p.known
+	var deck=p.decks[p.weapon]
+	var equipped=a.id in deck
+	var valid=a.group in [p.weapon,"magic"]
+	box(469,y,935,87,PANEL,MINT if equipped else EDGE)
+	icon(a,486,y+18,49)
+	label(552,y+8,a.name,18,GOLD,174,0,true)
+	var progress=p.xp.get(a.id,0)
+	var need=("마력" if a.group=="magic" else "숙련")+" %.1f"%a.level
+	var right=course_name(a.get("school",a.group))+"   ·   "+need+"   ·   "+a.attr+" %d 이상 가속   ·   "%a.bonusAt+("%d / %d"%[progress,a.need])
+	if known:
+		var tag=S.WEAPONS.get(a.element,S.MAGIC.get(a.element,""))
+		right=tag+"    /    재사용 %d초"%a.cd
+		if Loadout.supports(a,p.passive): right+="    /    "+Loadout.TRAITS[p.passive].name+" 연계"
+	label(727,y+10,right,14,MINT if known else BLUE,487)
+	paragraph(552,y+37,a.desc,662,15,FAINT,20)
+	if not known:
+		btn(1234,y+18,151,50,"집중 해제" if p.focus==a.id else "집중 훈련",func(): p.focus="" if p.focus==a.id else a.id; commit(),2 if p.focus==a.id else 0,16)
+		return
+	if not valid:
+		btn(1234,y+18,151,50,S.WEAPONS[a.group]+" 필요",func(): pass,-1,16)
+		return
+	var text="장착"
+	if edit_slot>=0: text="%d번에 배치"%(edit_slot+1)
+	elif equipped: text="1순위" if deck[0]==a.id else "맨 위로"
+	elif deck.size()==3: text="취소" if pending_skill==a.id else "교체"
+	btn(1234,y+18,151,50,text,func(): deck_choice(p,a.id),2 if equipped else 0,16)
+
 func catalogue():
-	school_header("기술 도감   /   230")
+	school_header("기술과 특성")
 	student_tabs()
 	var p=g.group[who]
-	label(846,148,"획득   %d   /   230"%p.known.size(),19,MINT)
-	label(846,185,"집중 훈련   "+(s.skills[p.focus].name if p.focus else "미지정"),16,FAINT)
-	btn(1203,153,200,54,"원장실",func(): home(),3)
+	label(839,146,"습득한 기술   %d / 230"%p.known.size(),19,MINT)
+	label(839,183,"집중 훈련   "+(s.skills[p.focus].name if p.focus else "미지정"),16,FAINT)
+	btn(1204,153,200,54,"원장실",func(): home(),3)
+	deck_panel(p)
 	var groups=S.WEAPONS.merged(S.MAGIC)
-	for i in 16:
-		var key=groups.keys()[i]
-		btn(36+(i%8)*172,252+int(i/8.0)*46,161,40,groups[key],func(): element=key; page=0,2 if key==element else 0,17)
-	var skills=s.skills.values().filter(func(a): return a.element==element)
-	skills.sort_custom(func(a,b): return a.need<b.need)
-	for i in 5:
-		if page*5+i>=skills.size(): break
-		var a=skills[page*5+i]
-		var known=a.id in p.known
-		var equipped=a.id in p.slots.get(a.group,[])
-		var y=365+i*89
-		box(36,y,1368,80,PANEL,MINT if equipped else EDGE)
-		icon(a,51,y+14,52)
-		label(121,y+8,a.name,19,GOLD,-1,0,true)
-		label(121,y+42,"재사용 %d초"%a.cd,15,FAINT)
-		var progress=p.xp.get(a.id,0)
-		var need=("마력" if a.group=="magic" else "숙련")+" %.1f"%a.level
-		label(306,y+8,course_name(a.get("school",a.group))+"    /    "+need+"    /    "+a.attr+" %d 이상 가속    /    "%a.bonusAt+("습득 완료" if known else "%d / %d"%( [progress,a.need] )),16,MINT if known else BLUE)
-		label(306,y+41,a.desc,15,FAINT,886)
-		btn(1215,y+15,172,50,("해제" if equipped else "장착") if known else ("집중 해제" if p.focus==a.id else "집중 훈련"),func():
-			if known:
-				var slots=p.slots[a.group]
-				if equipped: slots.erase(a.id)
-				else:
-					if slots.size()>=(1 if a.group=="magic" else 2): slots.pop_front()
-					slots.append(a.id)
-					if a.group!="magic": p.weapon=a.group
-			else: p.focus="" if p.focus==a.id else a.id
-			commit(),2 if equipped or p.focus==a.id else 0,17)
-	pages(36,832,290,ceili(skills.size()/5.0))
-	label(372,840,"무기 2개와 마법 1개를 장착합니다. 집중 훈련을 지정하면 해당 수업에서 습득이 빨라집니다.",17,FAINT)
+	var learned=element=="learned"
+	var traits=element=="traits"
+	var browsing=not (learned or traits)
+	for i in 3:
+		btn(469+315*i,251,305,48,["장착 가능","기술 도감","패시브 특성"][i],func():
+			element=["learned",p.weapon,"traits"][i]
+			edit_slot=-1
+			pending_skill=""
+			page=0,2 if [learned,browsing,traits][i] else 0,17)
+	var count=5
+	var start_y=355
+	var items=[]
+	if browsing:
+		for i in 16:
+			var key=groups.keys()[i]
+			btn(469+(i%8)*118,316+int(i/8.0)*44,108,37,groups[key],func(): element=key; page=0,3 if key==element else 0,16)
+		items=s.skills.values().filter(func(a): return a.element==element)
+		items.sort_custom(func(a,b): return a.need<b.need)
+		count=4
+		start_y=417
+	elif traits:
+		items=Loadout.TRAITS.keys()
+		label(471,312,"관련 기술을 배우면 새 특성이 열립니다. 특성은 무기를 바꿔도 유지됩니다.",16,FAINT)
+	else:
+		items=p.known.filter(func(id): return s.skills[id].group in [p.weapon,"magic"]).map(func(id): return s.skills[id])
+		label(471,312,"현재 무기의 기술과 마법을 자유롭게 조합하세요. 무기마다 따로 저장됩니다.",16,FAINT)
+		if not items: label(471,400,"아직 배운 기술이 없습니다. 도감에서 집중할 기술을 고르세요.",18,GOLD)
+	for i in count:
+		if page*count+i>=items.size(): break
+		var item=items[page*count+i]
+		if traits: trait_row(p,item,start_y+i*94)
+		else: skill_row(p,item,start_y+i*94)
+	pages(789,835,296,maxi(1,ceili(items.size()/float(count))))
 
 func admin():
 	school_header("시설 관리")

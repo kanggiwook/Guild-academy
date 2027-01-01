@@ -106,7 +106,7 @@ func _learning(school):
 	_check(first.levels[weapon] > starting_level and first.seen[weapon] == 5, "five observations accumulate from field study and weapon classes")
 	_check(school.notes.any(func(note): return note.contains(first.name) and note.contains("적성 %s 확인" % first.apt[weapon])), "the fifth observation produces an aptitude confirmation")
 	_check("chain" in third.known and not third.xp.has("chain") and third.focus.is_empty(), "mana classes unlock the focused spell and clear progress")
-	_check(third.slots.get("magic", []).size() == 1 and third.slots.magic[0] in third.known, "a learned spell fills the active magic slot")
+	_check(school.active_ids(third).any(func(id): return school.skills[id].group=="magic" and id in third.known), "a learned spell fills the active magic slot")
 
 func _school_year(school) -> bool:
 	var g = school.g

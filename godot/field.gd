@@ -55,7 +55,7 @@ func guild():
 	label(1074,495,"길드 동행자",19,BLUE)
 	for i in 4:
 		var x=36+i*346
-		var p=g.group[i] if i<3 else (contract.mentor if contract.mentor else {"name":contract.v[0],"weapon":contract.v[1],"face":contract.v[2],"tactic":contract.v[3]})
+		var p=g.group[i] if i<3 else (contract.mentor if contract.mentor else s.veteran(contract.v))
 		var active=i==3 or i in party_ids
 		var unavailable=i<3 and p.injury>0
 		var hot=false
@@ -65,9 +65,15 @@ func guild():
 				else: party_ids.append(i))
 		box(x,543,330,225,TILE if hot else PANEL,BLUE if i==3 else (MINT if active else EDGE))
 		hero(p,x+76,689,2.5)
-		label(x+152,572,p.name,22,WHITE,-1,0,true)
-		label(x+152,617,S.WEAPONS[p.weapon]+"  ·  "+S.TACTICS[p.tactic],16,FAINT)
-		label(x+152,651,"베테랑" if i==3 else "피로  %d"%p.fatigue,16,BLUE if i==3 else FAINT)
+		label(x+152,558,p.name,22,WHITE,-1,0,true)
+		label(x+152,597,S.WEAPONS[p.weapon]+"  ·  "+S.TACTICS[p.tactic],16,FAINT)
+		label(x+152,627,"베테랑" if i==3 else "피로  %d"%p.fatigue,16,BLUE if i==3 else FAINT)
+		var chosen=s.active_ids(p) if p.has("decks") else p.skills.map(func(a): return a.id)
+		for j in 3:
+			if chosen.size()>j: icon(s.skills[chosen[j]],x+151+j*32,661,26)
+			else: box(x+151+j*32,661,26,26,INK,EDGE)
+		icon(s.skills[Loadout.TRAITS[p.passive].icon],x+272,661,26)
+		marker(x+260,674,MINT,4)
 		line_at(x+20,702,290)
 		center(x,719,330,("동행 확정" if i==3 else ("부상 회복 중" if unavailable else ("출전   ·   선택 해제" if active else "수업   ·   출전 선택"))),17,MINT if active else FAINT)
 	btn(36,813,238,62,"원장실",func(): home())
@@ -137,7 +143,7 @@ func start_battle():
 		battle.step()
 		take_frame()
 	for e in battle.events:
-		if e.from in casting: casting[e.from].append(e)
+		if e.from in casting and e.kind!="passive" and e.skill!="trait": casting[e.from].append(e)
 	clipper=Control.new()
 	clipper.show_behind_parent=true
 	clipper.clip_contents=true
@@ -273,6 +279,11 @@ func paint_units():
 		if age< -2 or age>6 or not positions.has(e.from) or not positions.has(e.to): continue
 		var origin=positions[e.from]-Vector2(0,28)
 		var dest=positions[e.to]-Vector2(0,26)
+		if e.kind=="passive":
+			if age>=0 and (i==0 or battle.events[i-1].tick!=e.tick or battle.events[i-1].get("passive")!=e.passive):
+				world_text(origin+Vector2(0,-82-age*2),"◆ "+Loadout.TRAITS[e.passive].name,MINT,13)
+				actors.draw_arc(dest,17+age*3,-PI,PI,28,Color(MINT,1-age/6.0),1.6)
+			continue
 		var tint=Color(s.skills[e.skill].hue) if e.skill in s.skills else (MINT if e.kind=="heal" else GOLD)
 		if age<0 and origin.distance_to(dest)>90:
 			var point=origin.lerp(dest,1+age/2)
@@ -352,16 +363,25 @@ func report():
 	var won=battle.success
 	school_header("작전 성공" if won else "작전 실패")
 	label(37,156,battle.summary,26,MINT if won else RED,-1,0,true)
-	var labels=["출전 대원","남은 체력","가한 피해","회복","처치","이동 거리"]
-	for i in labels.size(): label(58+i*230,246,labels[i],17,FAINT)
+	var labels=["출전 대원","체력","피해","회복","처치","이동","액티브 사용 횟수","패시브 발동"]
+	var columns=[58,261,401,503,606,696,834,1175]
+	for i in labels.size(): label(columns[i],246,labels[i],17,FAINT)
 	for i in allies.size():
 		var u=allies[i]
 		var y=284+i*94
 		box(36,y,1368,85)
 		hero(u,85,y+75,1.55)
-		label(137,y+27,u.name,19,GOLD)
+		label(137,y+27,u.name,18,GOLD,117)
 		var values=["%d / %d"%[u.hp,u.max_hp],u.damage_done,u.healing_done,u.kills,"%d m"%roundi(u.travel/10)]
-		for j in 5: label(288+j*230,y+27,values[j],20)
+		for j in 5: label(columns[j+1],y+27,values[j],18)
+		for j in u.skills.size():
+			var skill=u.skills[j]
+			icon(skill,834+j*106,y+23,38)
+			label(881+j*106,y+29,"×%d"%u.cast_counts[skill.id],16,WHITE)
+		var entry=Loadout.TRAITS[u.passive]
+		icon(s.skills[entry.icon],1175,y+23,38)
+		label(1225,y+14,entry.name,17,MINT)
+		label(1225,y+44,"%d회 발동"%u.triggers,15,FAINT)
 	var m=battle.metrics
 	label(36,698,"최초 접촉 %d회     /     적 지원 %d회     /     측면 기동 %d회     /     엄폐 이동 %d회"%[m.contacts,m.supports,m.flanks,m.cover_moves],19,BLUE)
 	var last=not is_exam and g.trip.room==g.trip.rooms.size()-1

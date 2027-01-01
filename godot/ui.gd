@@ -15,6 +15,7 @@ const GOLD = Color("f6cc76")
 const MINT = Color("6ce1ba")
 const BLUE = Color("86c6ff")
 const RED = Color("ff967e")
+const Loadout = preload("res://loadout.gd")
 const S = preload("res://school.gd")
 
 var buttons = []
@@ -31,7 +32,9 @@ var pick = 0
 var who = 0
 var party_ids = []
 var offer = 0
-var element = "sword"
+var element = "learned"
+var pending_skill = ""
+var edit_slot = -1
 var lesson = 0
 var archive_tab = 0
 var notice = ""
@@ -44,7 +47,7 @@ func init_ui():
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	sound = AudioStreamPlayer.new()
 	add_child(sound)
-	has_save = FileAccess.file_exists(S.SAVE_PATH)
+	has_save = FileAccess.file_exists(S.SAVE_PATH) or FileAccess.file_exists(S.PREVIOUS)
 	var prefs = ConfigFile.new()
 	if prefs.load("user://settings.cfg")==OK:
 		speed=prefs.get_value("play","speed",2)
@@ -82,6 +85,16 @@ func label(x,y,value,size=18,c=WHITE,w=-1,align=0,bold=false):
 	var pos = Vector2(x,y+size)
 	if bold: draw_string_outline(FONT,pos,txt,opts,w,size,1,c)
 	draw_string(FONT,pos,txt,opts,w,size,c)
+
+func paragraph(x,y,value,w,size,c,spacing):
+	var line=""
+	for word in value.split(" "):
+		if FONT.get_string_size(line+" "+word,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x>w:
+			label(x,y,line,size,c)
+			y+=spacing
+			line=""
+		line+=(" " if line else "")+word
+	label(x,y,line,size,c)
 
 func center(x,y,w,value,size=18,c=WHITE,bold=false):
 	label(x,y,value,size,c,w,1,bold)
@@ -153,7 +166,7 @@ func go(where):
 		party_ids=[]
 		for i in 3:
 			if not g.group[i].injury: party_ids.append(i)
-	if where=="skills": element=g.group[who].weapon
+	if where=="skills": element="learned"; edit_slot=-1; pending_skill=""
 	notice_time=0
 	queue_redraw()
 
@@ -185,7 +198,7 @@ func title():
 			home()
 		else: info("불러올 수 있는 저장 기록이 없습니다"),0 if has_save else -1,21)
 	btn(88,653,353,60,"환경 설정",func(): go("settings"),0,21)
-	label(88,818,"GODOT EDITION     /     v0.9.0",15,FAINT)
+	label(88,818,"GODOT EDITION     /     v0.10.0",15,FAINT)
 	if mode in ["settings","confirm"]:
 		buttons.clear()
 		draw_rect(Rect2(0,0,1440,900),Color(0.02,0.04,0.09,0.79))
@@ -277,8 +290,8 @@ func recruitment():
 		var key=S.WEAPONS.keys()[i]
 		label(x,y,S.WEAPONS[key],16,FAINT)
 		label(x+61,y,p.levels[key],17,MINT if key==p.weapon else WHITE,30,2)
-	label(945,707,"적성은 훈련 2회부터 단서가 드러납니다.",17,FAINT)
-	label(945,740,"재능은 8주 과정을 거치면 확인할 수 있습니다.",17,FAINT)
+	label(945,694,"시작 특성   ·   "+Loadout.TRAITS[p.passive].name,17,MINT)
+	label(945,740,"적성은 훈련 2회부터, 재능은 8주 후 공개됩니다.",17,FAINT)
 	label(37,833,"선발 %d / 3     ·     남은 예산  %d G"%[g.selected.size(),s.budget()],21,GOLD)
 	label(440,834,"   /   ".join(g.selected.map(func(i): return g.roster[i].name)),20,MINT)
 	btn(1007,816,398,62,"입학식 진행",func():

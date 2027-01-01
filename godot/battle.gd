@@ -1,9 +1,12 @@
 extends RefCounted
 
+const Traits = preload("res://traits.gd")
+
 # All positions are world-space feet. The renderer may run at any frame rate.
 const SIZE := Vector2(2400, 1600)
 const FIELD := Rect2(40, 80, 2320, 1480)
 const CELL := 40
+const Water = preload("res://water.gd")
 const WEAPONS := {
 	# reach, base damage, recovery ticks, HP adjustment, combat movement
 	"sword": [52, 7, 13, 0, 6.1], "spear": [89, 9, 15, 4, 5.8],
@@ -42,6 +45,7 @@ var summary := ""
 
 var _rng := RandomNumberGenerator.new()
 var _grid := AStarGrid2D.new()
+var _tile := CELL
 var _allies: Array = []
 var _enemies: Array = []
 var _active: Array = []
@@ -85,6 +89,7 @@ func setup(seed_value: int, party: Array, mission: String, rank: int, boss: bool
 	var start := Vector2(218, 770 + _rng.randf_range(-165, 165))
 	if flip_x:
 		start.x = SIZE.x - start.x
+	start = _dry_home(start,76)
 	var count := clampi(2 + _rank, 3, 5)
 	# Encounter lanes include a close pair that can reinforce one another.
 	var homes: Array = [Vector2(760,510),Vector2(1260,1090),Vector2(2100,770)]
@@ -99,6 +104,7 @@ func setup(seed_value: int, party: Array, mission: String, rank: int, boss: bool
 			p.x = SIZE.x - p.x
 		if flip_y:
 			p.y = SIZE.y - p.y
+		p = _dry_home(p,52)
 		safe.append(p)
 		packs.append({"id":i,"home":p,"center":p,"destination":p,"state":"patrol",
 			"boss":boss and i == count-1,"members":[],"last_seen":-100,"last_pos":p,
@@ -115,15 +121,37 @@ func setup(seed_value: int, party: Array, mission: String, rank: int, boss: bool
 	if _allies.is_empty():
 		_end(false, "출전 가능한 대원이 없습니다.")
 
+# Shift the whole formation before reserving its space in the terrain.
+# Avoid spawning on bridge decks or blocking their approaches.
+func _dry_home(point: Vector2, radius: float) -> Vector2:
+	if _mission!="canal":
+		return point
+	var extent := Vector2.ONE*radius
+	for offset in range(0,int(FIELD.size.y),8):
+		for direction in [-1,1]:
+			var p := point+Vector2(0,offset*direction)
+			var bounds := Rect2(p-extent,extent*2)
+			if FIELD.encloses(bounds) and not Water.overlaps(bounds):
+				return p
+	return point
+
 func _build_field(safe: Array) -> void:
 	_grid = AStarGrid2D.new()
-	_grid.region = Rect2i(1,2,58,37)
-	_grid.cell_size = Vector2.ONE * CELL
-	_grid.offset = Vector2.ONE * CELL * 0.5
+	_tile = 20 if _mission=="canal" else CELL
+	_grid.region = Rect2i(Vector2i(FIELD.position/_tile),Vector2i(FIELD.size/_tile))
+	_grid.cell_size = Vector2.ONE * _tile
+	_grid.offset = Vector2.ONE * _tile * 0.5
 	_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	_grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	_grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	_grid.update()
+	if _mission=="canal":
+		for y in range(_grid.region.position.y,_grid.region.end.y):
+			for x in range(_grid.region.position.x,_grid.region.end.x):
+				var cell := Vector2i(x,y)
+				var p := _grid.get_point_position(cell)
+				if Water.wet(p) or Water.wet(p+Vector2(0,9)) or Water.wet(p-Vector2(0,9)):
+					_grid.set_point_solid(cell,true)
 	var plazas := []
 	for x in 4:
 		for y in 3:
@@ -131,13 +159,15 @@ func _build_field(safe: Array) -> void:
 	var counts := [32 if _mission == "ruins" else 25, 16 if _mission == "canal" else 10, 16]
 	for kind in 3:
 		var placed := 0
-		for attempt in 600:
+		for attempt in (1400 if _mission=="canal" else 600):
 			if placed >= counts[kind]:
 				break
 			var cells := Rect2i(_rng.randi_range(3,53),_rng.randi_range(4,33),
 				_rng.randi_range(2,4),_rng.randi_range(2,3))
+			if _mission=="canal" and attempt>180:
+				cells.size = Vector2i(2,2)
 			var r := Rect2(Vector2(cells.position * CELL),Vector2(cells.size * CELL))
-			if _mission=="canal" and _crosses_stream(r):
+			if _mission=="canal" and _crosses_stream(r.grow(36 if kind==0 else 4)):
 				continue
 			var ok := true
 			for plaza in plazas:
@@ -146,34 +176,31 @@ func _build_field(safe: Array) -> void:
 					break
 			if kind == 0:
 				for p in safe:
-					if r.grow(170).has_point(p):
+					if r.grow(130 if _mission=="canal" else 170).has_point(p):
 						ok = false
 						break
 			if not ok or _overlap(r.grow(66 if kind == 0 else 8), blocks):
 				continue
 			if _overlap(r,cover) or _overlap(r,mud):
 				continue
+			var footprint := Rect2i(Vector2i(r.position/_tile),Vector2i(r.size/_tile))
 			match kind:
 				0:
 					blocks.append(r)
-					_grid.fill_solid_region(cells,true)
+					# Canal nodes are 10px from the cell edge, inside the
+					# 12px wall margin. Reserve the adjoining ring as well.
+					if _mission=="canal":
+						footprint = footprint.grow(1)
+					_grid.fill_solid_region(footprint,true)
 				1:
 					mud.append(r)
-					_grid.fill_weight_scale_region(cells,1.6)
+					_grid.fill_weight_scale_region(footprint,1.6)
 				2:
 					cover.append(r)
 			placed += 1
 
-# Match the three streams in arena-art.js. The exported canal floor uses
-# seed 202801, whose stream phase is 331. Keep banks clear of terrain props.
 func _crosses_stream(r: Rect2) -> bool:
-	for x in range(int(r.position.x)-8,int(r.end.x)+9,8):
-		var wave := 42.0*sin(x*0.015)
-		for row in 3:
-			var middle := SIZE.y*(row+0.5)/3.0+145.0*sin((x+331)*0.006+row)+wave
-			if middle >= r.position.y-42 and middle <= r.end.y+42:
-				return true
-	return false
+	return Water.overlaps(r)
 
 func _overlap(rect: Rect2, areas: Array) -> bool:
 	for area: Rect2 in areas:
@@ -223,7 +250,7 @@ func _add_human(s: Dictionary, pos: Vector2) -> void:
 	u.mastery = mastery
 	u.tactic = str(s.get("tactic","adaptive"))
 	u.veteran = veteran
-	u.skills = s.get("skills",[]).duplicate()
+	Traits.setup(u,s)
 	u.magic = {}
 	for skill in u.skills:
 		if skill is Dictionary and skill.get("group")=="magic":
@@ -266,8 +293,10 @@ func _spawn(pack: Dictionary, size: int) -> void:
 		u.slot = pos-pack.home
 		pack.members.append(u)
 
-# Segment clipping uses the actual wall for sight and a padded wall for movement.
+# Sight and projectiles ignore water. Padded rays are for movement only.
 func clear_line(a: Vector2, b: Vector2, pad: float = 0.0) -> bool:
+	if pad>0 and _mission=="canal" and Water.crosses(a,b):
+		return false
 	var delta := b-a
 	var lo := a.min(b)-Vector2.ONE*pad
 	var hi := a.max(b)+Vector2.ONE*pad
@@ -288,12 +317,28 @@ func clear_line(a: Vector2, b: Vector2, pad: float = 0.0) -> bool:
 	return true
 
 func _open(p: Vector2) -> bool:
-	if not FIELD.has_point(p):
+	if not FIELD.has_point(p) or (_mission=="canal" and Water.wet(p)):
 		return false
 	for r: Rect2 in blocks:
 		if r.grow(12).has_point(p):
 			return false
 	return true
+
+# An actor can stand on the dry fringe of a cell whose centre lies in
+# water. Snap each endpoint to a visible graph node on the same bank.
+func _nav_cell(p: Vector2) -> Vector2i:
+	var cell := Vector2i(p/_tile)
+	if _mission!="canal":
+		return cell
+	for radius in 4:
+		for y in range(-radius,radius+1):
+			for x in range(-radius,radius+1):
+				if maxi(absi(x),absi(y))!=radius:
+					continue
+				var v := cell+Vector2i(x,y)
+				if _grid.region.has_point(v) and not _grid.is_point_solid(v) and clear_line(p,_grid.get_point_position(v),12):
+					return v
+	return cell
 
 func _waypoint(u: Dictionary, end: Vector2) -> Vector2:
 	var p: Vector2 = u.pos
@@ -301,9 +346,10 @@ func _waypoint(u: Dictionary, end: Vector2) -> Vector2:
 		return end
 	var route: PackedVector2Array = u.route
 	var i: int = u.waypoint
-	if i >= route.size() or end.distance_to(u.end)>77 or not clear_line(p,route[i],12):
-		var start_cell := Vector2i(p/CELL)
-		var end_cell := Vector2i(end/CELL)
+	var stale := end.distance_to(u.end)>(38 if _mission=="canal" else 77)
+	if i>=route.size() or stale or not clear_line(p,route[i],12) or (i==route.size()-1 and p.distance_to(route[i])<5):
+		var start_cell := _nav_cell(p)
+		var end_cell := _nav_cell(end)
 		route = _grid.get_point_path(start_cell,end_cell)
 		u.route = route
 		u.end = end
@@ -323,6 +369,11 @@ func _move(u: Dictionary, goal: Vector2, speed: float, forced: bool = false) -> 
 		return
 	var waypoint := goal if forced else _waypoint(u,goal)
 	var p: Vector2 = u.pos
+	# Several hits and a walk can all move the same actor during one tick.
+	# The renderer interpolates the chord, not those individual substeps.
+	if u.get("move_tick",-1)!=tick:
+		u.move_tick = tick
+		u.frame_start = p
 	var step := minf(speed,p.distance_to(waypoint))
 	if step < 0.1:
 		return
@@ -343,6 +394,8 @@ func _move(u: Dictionary, goal: Vector2, speed: float, forced: bool = false) -> 
 		var axis := ahead.rotated(angle*u.side_step)
 		var candidate := p+axis*step
 		if not FIELD.has_point(candidate) or not clear_line(p,candidate,12):
+			continue
+		if u.frame_start!=p and not clear_line(u.frame_start,candidate,12):
 			continue
 		var score := cos(angle)
 		for v in units:
@@ -481,7 +534,12 @@ func _update_packs() -> void:
 			pack.patrol_at = tick
 			pack.alerted = false
 		if pack.state=="patrol" and (tick>=pack.patrol_at or pack.center.distance_to(pack.destination)<23):
-			pack.destination = pack.home + Vector2.from_angle(_rng.randf_range(0,TAU))*_rng.randf_range(74,109)
+			pack.destination = pack.home
+			for attempt in 10:
+				var dest: Vector2 = pack.home + Vector2.from_angle(_rng.randf_range(0,TAU))*_rng.randf_range(74,109)
+				if _open(dest) and clear_line(pack.home,dest,12):
+					pack.destination = dest
+					break
 			pack.patrol_at = tick+65
 		if pack.state=="engage":
 			for u in pack.members:
@@ -493,7 +551,7 @@ func _patrol(u: Dictionary, pack: Dictionary) -> void:
 	u.intent = {"support":"지원 이동","patrol":"순찰","return":"복귀","engage":"추적"}[pack.state]
 	var speed := 3.1 if pack.state=="patrol" else 9.4
 	var goal: Vector2 = pack.destination + u.slot
-	if not _open(goal):
+	if not _open(goal) or (_mission=="canal" and Water.crosses(pack.destination,goal)):
 		goal = pack.destination
 	if u.pos.distance_to(goal)>4:
 		_move(u,goal,speed)
@@ -541,7 +599,7 @@ func _search() -> void:
 			slot += 1
 			var side := 0 if slot==3 else 1 if slot==1 else -1
 			goal = lead.pos-forward*(142 if slot==3 else 73)+forward.orthogonal()*side*58
-			if not _open(goal):
+			if not _open(goal) or (_mission=="canal" and Water.crosses(lead.pos,goal)):
 				goal = lead.pos
 			speed = 14.1
 			a.intent = "대열 합류" if a.pos.distance_to(lead.pos)>200 else "대열 유지"
@@ -576,7 +634,9 @@ func _status(u: Dictionary) -> String:
 
 func _log_event(u: Dictionary, t: Dictionary, skill: String, amount: int, kind: String) -> void:
 	var action: String = u.name
-	if skill!="":
+	if skill=="trait":
+		action+=" · "+Traits.Loadout.TRAITS[u.passive].name
+	elif skill!="":
 		for item in u.skills:
 			if item is Dictionary and item.get("id")==skill:
 				action += " · "+str(item.get("name",skill))
@@ -613,6 +673,8 @@ func _damage(u: Dictionary, t: Dictionary, amount: int, skill: String = "") -> v
 		t.shields[key] -= blocked
 		t.shield -= blocked
 		amount -= blocked
+	if t.side==0 and amount>0 and u.hp>0:
+		amount=Traits.intercept(self,u,t,amount)
 	var harm := mini(t.hp,amount)
 	t.hp -= harm
 	u.damage_done += harm
@@ -626,6 +688,8 @@ func _damage(u: Dictionary, t: Dictionary, amount: int, skill: String = "") -> v
 		u.kills += 1
 		if u.side==0:
 			metrics.kills += 1
+	if u.side==0 and harm>0 and u.hp>0:
+		Traits.hit(self,u,t)
 	if skill=="" and u.hp>0:
 		for key in ["counter","thorn"]:
 			if _has(t,key):
@@ -642,6 +706,13 @@ func _heal(u: Dictionary, t: Dictionary, amount: int, skill: String = "") -> voi
 	if u.side==0:
 		metrics.healing += gain
 	_log_event(u,t,skill,-gain,"heal")
+	if u.side==0 and u.passive=="overflow" and skill in u.cast_counts and gain>0:
+		var old=int(t.shields.get("trait",0))
+		var extra=mini(24-old,roundi(gain*0.6))
+		if extra>0:
+			t.shields.trait=old+extra
+			t.shield+=extra
+			Traits.proc(self,u,t,"%s 보호막 +%d"%[t.name,extra])
 
 func _shield(u: Dictionary, t: Dictionary, amount: int, skill: String) -> void:
 	if t.is_empty() or t.hp<=0:
@@ -650,6 +721,9 @@ func _shield(u: Dictionary, t: Dictionary, amount: int, skill: String) -> void:
 	t.shield += added-int(t.shields.get(skill,0))
 	t.shields[skill] = added
 	_log_event(u,t,skill,added,"shield")
+	if u.side==0 and u.passive=="vengeance":
+		_apply(t,"thorn",30,6,u.id)
+		Traits.proc(self,u,t,t.name+" 가시 부여")
 
 func _schedule(u: Dictionary, t: Dictionary, skill: String, after: int, amount: int,
 		kind: String = "hit", radius: int = 0) -> void:
@@ -843,6 +917,8 @@ func _skill_target(u: Dictionary, skill: Dictionary, focus: Dictionary) -> Dicti
 		var d: float = u.pos.distance_to(v.pos)
 		if d>reach or not clear_line(u.pos,v.pos):
 			continue
+		if skill.get("group")!="magic" and _separated(u,v):
+			continue
 		if id=="execute" and v.hp>v.max_hp*0.45:
 			continue
 		var score: float = -d
@@ -941,8 +1017,12 @@ func _cast(u: Dictionary, focus: Dictionary) -> bool:
 						next = _nearest(next.pos,remaining,235,true)
 		if events.size()==before:
 			_log_event(u,t,id,0,"cast")
+		Traits.after_cast(self,u,t,focus,skill,before)
 		return true
 	return false
+
+func _separated(u: Dictionary, v: Dictionary) -> bool:
+	return _mission=="canal" and u.range<110 and Water.crosses(u.pos,v.pos)
 
 func _target(u: Dictionary, targets: Array) -> Dictionary:
 	if _has(u,"taunt"):
@@ -958,7 +1038,9 @@ func _target(u: Dictionary, targets: Array) -> Dictionary:
 		var score: float = d
 		if v.id==u.target:
 			score -= 53
-		if d<=u.range and clear_line(u.pos,v.pos):
+		if d<250 and _separated(u,v):
+			score += 100
+		elif d<=u.range and clear_line(u.pos,v.pos):
 			score -= 125
 		if v.hp<=u.damage:
 			score -= _stat(u.stats,"판단")*6.0
@@ -1027,6 +1109,7 @@ func _basic(u: Dictionary, t: Dictionary) -> void:
 	var extra := 5 if u.species=="wolf" and u.swings%3==1 else 0
 	if u.side==0 and u.swings%4==0:
 		extra += floori((_stat(u.stats,"집중")+_stat(u.stats,"정밀"))*0.25)
+	if u.side==0: extra+=Traits.basic(self,u,t)
 	_damage(u,t,u.damage+extra)
 	if t.hp<=0:
 		return
@@ -1049,7 +1132,7 @@ func _combat(u: Dictionary, opponents: Array) -> void:
 	if u.side==0 and _cast(u,t):
 		return
 	var d: float = u.pos.distance_to(t.pos)
-	var sight := clear_line(u.pos,t.pos)
+	var sight := clear_line(u.pos,t.pos) and not _separated(u,t)
 	var close: bool = d<=u.range and sight
 	if close and tick>=u.ready:
 		_basic(u,t)

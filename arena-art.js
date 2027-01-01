@@ -127,6 +127,73 @@ const ArenaArt=(()=>{
     [[0,-25,0,21],[-12,21,12,21],[-20,-14,20,-14],[-16,-14,-25,6,-7,6,-16,-14],[16,-14,25,6,7,6,16,-14]],
     [[0,-27,21,-6,0,26,-21,-6,0,-27],[-21,-6,21,-6],[0,-27,-7,-6,0,26,7,-6,0,-27]]
   ];
+  // Center the native bridges on 40 px tiles. Cut the three streams
+  // directly into the same brush mask that paints the floor. Leave a broad
+  // dry landing on both sides of every crossing and keep plazas on dry land.
+  function waterways(mask,stride){
+    const crossings=[180,500,860,1180,1540,1860,2220];
+    const streams=[],decks=[];
+    for(const [row,center] of [455,970,1450].entries()){
+      const north=[],south=[];
+      const k=row*4.25;
+      for(let i=0;i<stride;i++){
+        const x=i*2,flow=Math.sin(x*.006+k)*.72+Math.sin(x*.011+k*3)*.28;
+        const y=center+flow*(row===2?20:55);
+        const r=30+4*Math.sin(x*.021+k)+2*Math.sin(x*.064+k);
+        const u=Math.round((y-r+Math.sin(x*.101+k)*2)*.5);
+        const v=Math.round((y+r+Math.sin(x*.129-k)*2)*.5);
+        north.push(u*2);
+        south.push(v*2);
+        const lip=4+Math.round(2*Math.sin(x*.074+k));
+        for(let j=u-lip;j<v+lip;j++){
+          mask[j*stride+i]=(j<u||j>=v)?5:(j<u+4||j>=v-3)?6:7;
+        }
+      }
+      for(const x of crossings){
+        const lo=(x-56)/2,hi=(x+56)/2;
+        const top=Math.min(...north.slice(lo,hi))-10;
+        const bottom=Math.max(...south.slice(lo,hi))+10;
+        decks.push({x:x-56,y:top,w:112,h:bottom-top,row});
+      }
+      streams.push({north,south});
+    }
+    return {streams,decks};
+  }
+
+  function timberBridge({x,y,w,h},art,rnd){
+    const {box,line}=art;
+    const oak=colors('704432 825337 8a5738 906041 976543');
+    box(x-4,y+4,w+9,h+3,'#111a2b72');
+    box(x,y,w,h,'#322331');
+    for(let j=1;j<h-1;){
+      const step=h-j<16?h-j-1:8+rnd(3);
+      box(x+1,y+j,w-2,step-1,oak[rnd(oak.length)]);
+      box(x+1,y+j,w-2,1,'#c28a57');
+      for(let n=0;n<7;n++){
+        const u=x+6+rnd(w-30),v=y+j+1+rnd(step-3);
+        box(u,v,4+rnd(15),1,rnd(2)?'#e1b87555':'#522b2d88');
+      }
+      for(const u of [x+9,x+w-11]){
+        box(u,y+j+2,2,3,'#412835');
+        box(u,y+j+2,1,1,'#cba06c');
+      }
+      j+=step;
+    }
+    for(const u of [x+1,x+w-6]){
+      box(u,y,5,h,'#382634');
+      box(u+1,y+1,3,h-2,'#704132');
+      line(u+1,y+1,u+1,y+h-2,'#af7349');
+      for(const v of [y+3,y+Math.round(h*.5),y+h-4]){
+        box(u-3,v-3,11,9,'#211e2e');
+        box(u-2,v-6,9,10,'#553632');
+        box(u-2,v-6,9,6,'#c9985d');
+        box(u-1,v-5,7,4,'#94633c');
+        box(u-2,v+1,9,2,'#394353');
+        box(u-2,v+1,4,1,'#838883');
+      }
+    }
+  }
+
   function region(a,mission,art,kit){
     const {width:w,height:h}=a;
     const {box,oval,line,poly}=art;
@@ -162,7 +229,8 @@ const ArenaArt=(()=>{
     }
     // Shallow streams, patches of fallen leaves, violet mineral veins or snow.
     const phase=rnd(900);
-    for(let layer=5;layer<=7;layer++)for(let row=0;row<3;row++)for(let x=0;x<w;x+=4){
+    const rivers=canal&&a.channelDecks?waterways(mask,stride):null;
+    if(!rivers)for(let layer=5;layer<=7;layer++)for(let row=0;row<3;row++)for(let x=0;x<w;x+=4){
       const y=Math.round(h*(row+.5)/3+145*Math.sin((x+phase)*.006+row)+42*Math.sin(x*.015));
       const size=(canal?23:12)+Math.round(9*Math.sin(x*.028+row));
       const radius=size+(7-layer)*8+rnd(4);
@@ -191,6 +259,13 @@ const ArenaArt=(()=>{
       if(!j)trail({x:p.x-54,y:0},p);
       trail(p,row[i+1]||{x:w,y:p.y-43});
       trail(p,rows[j+1]?.[i]||{x:p.x+38,y:h});
+    }
+    if(rivers)for(const d of rivers.decks){
+      const x=d.x+d.w*.5;
+      for(const y of [d.y,d.y+d.h]){
+        daub(x,y,57,42,3);
+        daub(x,y,48,37,4);
+      }
     }
     for(const path of links)for(const p of path)daub(p.x,p.y,33+rnd(6),25+rnd(6),4);
     // Preserve the water underneath the plank decks and beside the abutments.
@@ -267,7 +342,7 @@ const ArenaArt=(()=>{
             box(x,y,3,2,mark+'92');
             if(i%10===4)box(x-1,y-1,5,4,mark+'45');
           }
-        }else if(p.water||next.water||path[i-1]?.water){
+        }else if(!rivers&&(p.water||next.water||path[i-1]?.water)){
           const horizontal=Math.abs(path[0].x-path.at(-1).x)>Math.abs(path[0].y-path.at(-1).y);
           const dx=horizontal?1:0,dy=1-dx;
           const x=p.x-3*dx-27*dy,y=p.y-3*dy-24*dx;
@@ -283,9 +358,11 @@ const ArenaArt=(()=>{
         }
       }
     }
+    if(rivers)for(const deck of rivers.decks)timberBridge(deck,art,rnd);
     // Water glints are drawn after the static surface. Keep them off bridges,
     // raised structures, the plaza stones and field-effect patches.
     const rectangles=[...(a.blocks||[]),...(a.cover||[]),...(a.mud||[])];
+    if(rivers)rectangles.push(...rivers.decks);
     for(let i=ripples.length-1;i>=0;i--){
       const [x,y]=ripples[i];
       if(sites.some(p=>Math.hypot(x-p.x,y-p.y)<85)||
@@ -342,6 +419,7 @@ const ArenaArt=(()=>{
       else banner(x+49,7);
     }
     for(const x of [0,w])for(let y=0;y<h;y+=26)bush(x,y,12+rnd(13));
+    return rivers;
   }
   // Patches share the palette of the grass, shrubs and masonry around them.
   // Keep the simulation's bounds but feather the actual vegetation into the
@@ -486,6 +564,7 @@ const ArenaArt=(()=>{
     const canal=mission==='canal',ruins=mission==='ruins',pass=mission==='pass',snow=mission==='citadel';
     let seed=(a.seed^0x253d84a7)>>>0;
     const rnd=n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(seed/4294967296*n)};
+    let rivers;
     const flames=[],flowers=[],ripples=[],falls=[];
     function stone(x,y,w,h){
       if(large&&w>43){
@@ -666,7 +745,7 @@ const ArenaArt=(()=>{
       for(let i=0;i<w;i+=7)if(!rnd(4))grass(x+i,end+3,leaf,8);
     }
     if(!overlay){
-      if(large)region(a,mission,art,{rnd,stone,grass,bush,plinth,banner,ripples});
+      if(large)rivers=region(a,mission,art,{rnd,stone,grass,bush,plinth,banner,ripples});
       else courtyard();
     }
     function courtyard(){
@@ -837,7 +916,7 @@ const ArenaArt=(()=>{
       if(large)fort(x,y,w,h,style);
     }
     buffer?.finish();
-    return {bg,flames,flowers,light,ripples,falls};
+    return {bg,flames,flowers,light,ripples,falls,rivers};
   }
   // Keep one 2400 × 1600 backing store (14.65 MiB) plus the four small board
   // previews. Layouts are immutable during playback, including camera movement.

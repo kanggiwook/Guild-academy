@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Loadout = preload("res://loadout.gd")
 const WEAPONS = {"sword":"검", "spear":"창", "bow":"활", "dagger":"단검", "axe":"도끼", "hammer":"망치", "shield":"방패", "staff":"지팡이"}
 const MAGIC = {"fire":"화염", "storm":"번개", "ice":"냉기", "wind":"바람", "nature":"자연", "shadow":"암흑", "earth":"대지", "light":"빛"}
 const AREAS = {"canal":"물안개 수로", "ruins":"별빛 유적", "pass":"서리 고개", "citadel":"황혼 성채"}
@@ -11,7 +12,8 @@ const TACTICS = {"adaptive":"균형", "flank":"측면 돌파", "kite":"거리 �
 const PATHS = {"royal":"왕립 길드", "north":"북부 길드", "east":"동부 탐사단", "teacher":"아카데미 교관", "hero":"소속 모험가"}
 const JOBS = [["밀수단의 숨은 부두","수문 아래의 울음","무너진 둑길"],["빛바랜 석판","묻힌 제단","발굴대의 실종"],["봉화대 탈환","눈보라 속 발자국","빙벽의 동굴"],["방벽 재건","황혼의 초소","고성의 지하실"]]
 const VETS = [["에르만","shield",139,"hold"],["리엔","bow",140,"kite"],["이리스","staff",141,"adaptive"],["표르","axe",142,"flank"]]
-const SAVE_PATH = "user://guild_09.save"
+const SAVE_PATH = "user://guild_10.save"
+const PREVIOUS = "user://guild_09.save"
 
 var g = {}
 var skills = {}
@@ -34,10 +36,17 @@ func save_game(path=SAVE_PATH):
 	return DirAccess.rename_absolute(path+".tmp",path) == OK
 
 func resume(path=SAVE_PATH):
+	if path==SAVE_PATH and not FileAccess.file_exists(path): path=PREVIOUS
 	var file = FileAccess.open(path, FileAccess.READ)
 	if not file: return false
 	var data = file.get_var()
-	if not data is Dictionary or data.get("version") != 9: return false
+	if not data is Dictionary or data.get("version") not in [9,10]: return false
+	var people=data.roster+data.group
+	for item in data.alumni: people.append(item.p)
+	for offer in data.offers+[data.trip]:
+		if offer.get("mentor",{}): people.append(offer.mentor)
+	for p in people: Loadout.migrate(p,skills,WEAPONS)
+	data.version=10
 	g = data
 	return true
 
@@ -51,7 +60,7 @@ func shuffle_copy(list):
 	return values
 
 func new_game(seed_value):
-	g = {"version":9,"seed":seed_value,"year":1,"week":1,"gold":300,"renown":0,"quota":0,"group":[],"roster":[],"alumni":[],"world":[1,2,2,3],"trade":[50,50,50,50],"trust":[50,50,50,50],"pending":{},"used":[],"log":[],"build":[0,0,0],"event":{},"trip":{},"selected":[],"attempt":0,"offers":[],"paths":[]}
+	g = {"version":10,"seed":seed_value,"year":1,"week":1,"gold":300,"renown":0,"quota":0,"group":[],"roster":[],"alumni":[],"world":[1,2,2,3],"trade":[50,50,50,50],"trust":[50,50,50,50],"pending":{},"used":[],"log":[],"build":[0,0,0],"event":{},"trip":{},"selected":[],"attempt":0,"offers":[],"paths":[]}
 	intake()
 
 func intake():
@@ -68,7 +77,9 @@ func intake():
 		var weapons = shuffle_copy(WEAPONS.keys())
 		var rates = shuffle_copy(["S","A","B","C","S","A","B","C"])
 		var top = 9 if i%9 == 0 else rng.randi_range(9,14)
-		var p = {"id":"s%d_%d"%[g.year,i],"name":pool[faces[i]%2].pop_back(),"face":faces[i],"origin":origins[i].replace("딸","견습생"),"cost":70+10*(top-9),"talent":FAMILIES[rng.randi_range(0,3)],"stats":{},"weapon":weapons[0],"levels":{},"seen":{},"apt":{},"known":[],"slots":{},"xp":{},"focus":"","mana":0.0,"merit":0,"mood":70,"fatigue":5,"injury":0,"plan":[],"tactic":"adaptive","record":[],"veteran":false}
+		var p = {"id":"s%d_%d"%[g.year,i],"name":pool[faces[i]%2].pop_back(),"face":faces[i],"origin":origins[i].replace("딸","견습생"),"cost":70+10*(top-9),"talent":FAMILIES[rng.randi_range(0,3)],"stats":{},"weapon":weapons[0],"levels":{},"seen":{},"apt":{},"known":[],"decks":{},"xp":{},"focus":"","mana":0.0,"merit":0,"mood":70,"fatigue":5,"injury":0,"plan":[],"tactic":"adaptive","record":[],"veteran":false}
+		p.passive=Loadout.starter(p)
+		for w in WEAPONS: p.decks[w]=[]
 		for a in STATS: p.stats[a] = rng.randi_range(5,14)
 		for j in 8:
 			var w = weapons[j]
@@ -112,12 +123,23 @@ func schedule(p,kind):
 		p.plan[i] = pattern[(i-g.week+1)%pattern.size()]
 
 func learn(p,s):
+	if s.id in p.known: return
 	p.known.append(s.id)
 	p.xp.erase(s.id)
 	if p.focus==s.id: p.focus=""
-	if not p.slots.has(s.group): p.slots[s.group]=[]
-	if p.slots[s.group].size() < (1 if s.group=="magic" else 2):
-		p.slots[s.group].append(s.id)
+	for w in p.decks:
+		if s.group in [w,"magic"] and p.decks[w].size()<Loadout.LIMIT:
+			p.decks[w].append(s.id)
+
+func active_ids(p):
+	return Loadout.sanitise(p,skills,p.weapon,p.decks.get(p.weapon,[]))
+
+func veteran(v):
+	var spec=Loadout.VETERANS[v[1]]
+	var stats={}
+	for a in STATS: stats[a]=15
+	return {"id":"vet","name":v[0],"weapon":v[1],"stats":stats,"mastery":30,"veteran":true,
+		"skills":spec.slice(1).map(func(id): return skills[id]),"passive":spec[0],"tactic":v[3],"face":v[2]}
 
 func study(p,course,field=false):
 	if p.injury>0:
@@ -278,12 +300,11 @@ func depart(i,indices):
 
 func party_member(p,vet=false):
 	var active=[]
-	for group in [p.weapon,"magic"]:
-		for id in p.slots.get(group,[]): active.append(skills[id])
+	for id in active_ids(p): active.append(skills[id])
 	var stats = p.stats.duplicate()
 	var penalty = int(p.fatigue/40.0)+maxi(0,g.trip.get("wounds",{}).get(p.id,0)-g.trip.get("rest",0))
 	for k in stats: stats[k]=clampi(stats[k]+g.attempt*3-penalty,1,20)
-	return {"id":p.id,"name":p.name,"weapon":p.weapon,"stats":stats,"mastery":p.levels[p.weapon]+g.attempt*8,"veteran":vet,"skills":active,"tactic":p.tactic,"face":p.face}
+	return {"id":p.id,"name":p.name,"weapon":p.weapon,"stats":stats,"mastery":p.levels[p.weapon]+g.attempt*8,"veteran":vet,"skills":active,"passive":p.passive,"tactic":p.tactic,"face":p.face}
 
 func party():
 	var party_list = []
@@ -293,14 +314,7 @@ func party():
 		if g.trip.mentor:
 			party_list.append(party_member(g.trip.mentor,true))
 		else:
-			var v = g.trip.v
-			var stats = {}
-			for a in STATS: stats[a]=15
-			var actions = []
-			for s in skills.values():
-				if s.basic and s.group==v[1]: actions.append(s)
-			actions.append(skills["aegis" if v[1]=="staff" else "chain"])
-			party_list.append({"id":"vet","name":v[0],"weapon":v[1],"stats":stats,"mastery":30,"veteran":true,"skills":actions,"tactic":v[3],"face":v[2]})
+			party_list.append(veteran(g.trip.v))
 	return party_list
 
 func encounter():

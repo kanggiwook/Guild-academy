@@ -29,9 +29,45 @@ function anchors(result,dx,dy){
   return props.length?', '+props.join(', '):'';
 }
 
+// Wet intervals are the exact painted bank columns minus the timber decks.
+// Expand each bank for a character's feet after cutting the openings. The
+// margins are rounded outward to the nearest two-pixel column.
+function writeWater({streams,decks}){
+  // Include the complete visible ground ring in field.gd (r=19, y scale=.32).
+  const foot={x:20,y:7},padding=Math.ceil(foot.x/2);
+  const cols=streams[0].north.length,north=[],south=[],limits=[];
+  for(const [row,stream] of streams.entries()){
+    const banks=[];
+    for(let i=0;i<cols;i++){
+      const x=2*i;
+      const deck=decks.find(d=>d.row===row&&x>=d.x&&x<d.x+d.w);
+      const lo=stream.north[i],hi=stream.south[i];
+      if(deck)assert.ok(deck.y<=lo-10&&deck.y+deck.h>=hi+10);
+      banks.push(deck?null:[lo,hi]);
+    }
+    limits.push(Math.min(...stream.north)-foot.y,Math.max(...stream.south)+foot.y);
+    for(let i=0;i<cols;i++){
+      const nearby=banks.slice(Math.max(0,i-padding),i+padding+1).filter(Boolean);
+      north.push(nearby.length?Math.min(...nearby.map(p=>p[0]))-foot.y:0);
+      south.push(nearby.length?Math.max(...nearby.map(p=>p[1]))+foot.y:0);
+    }
+  }
+  const packed=a=>'PackedInt32Array('+a.join(', ')+')';
+  output('water.tres',[
+    '[gd_resource type="Resource" format=3]','',
+    '[resource]',
+    'metadata/foot = Vector2('+foot.x+', '+foot.y+')',
+    'metadata/limits = '+packed(limits),
+    'metadata/decks = ['+decks.map(d=>rect(d.x,d.y,d.w,d.h)).join(', ')+']',
+    'metadata/north = '+packed(north),
+    'metadata/south = '+packed(south),''
+  ].join('\n'));
+}
+
 function generate(mission,seed){
-  const layout={width:2400,height:1600,seed,landmarks,blocks:[],mud:[],cover:[]};
+  const layout={width:2400,height:1600,channelDecks:true,seed,landmarks,blocks:[],mud:[],cover:[]};
   const terrain=build(layout,mission,false,createCanvas(layout.width,layout.height));
+  if(terrain.rivers)writeWater(terrain.rivers);
   output(mission+'.png',terrain.bg.toBuffer('image/png'));
   const manifest=[
     '[gd_resource type="Resource" load_steps=3 format=3]', '',
