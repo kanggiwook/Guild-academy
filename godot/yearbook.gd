@@ -1,4 +1,4 @@
-extends "res://office.gd"
+extends "res://alumni_desk.gd"
 
 const Book = preload("res://milestones.gd")
 
@@ -6,8 +6,6 @@ const Book = preload("res://milestones.gd")
 # assigns a student. The school's choices are checked again at confirmation.
 var book_person={}
 var book_draft={}
-var book_section=0
-var book_page=0
 
 func _draft(p,path):
 	if not is_same(p,book_person) or book_draft.get("path")!=path:
@@ -132,30 +130,24 @@ func _remarks(r):
 
 func archive():
 	if mode!="alumnus":
-		book_section=0
-		book_page=0
 		super.archive()
 		return
 	var a=g.alumni[pick]
 	var r=a.get("yearbook",{})
 	header("졸업생 명부",a.p.name+"   /   현재  "+S.PATHS.get(a.path,"자유 모험가"))
-	if r:
+	if book_section==0 and r:
 		_diploma(a.p,r)
-		if book_section==0:
-			_highlights(r)
-		else:
-			_history(a,453,139,951,5)
-			_remarks(r)
-		btn(347,794,348,76,"계약과 활동 이력" if book_section==0 else "한 해 돌아보기",func(): book_section=1-book_section; book_page=0,2,20)
+		_highlights(r)
 	else:
-		box(36,139,395,627,PANEL)
-		hero(a.p,199,365,4.0)
-		center(43,409,381,a.p.name,26,GOLD,true)
-		center(43,476,381,"이전 버전 졸업생",20,FAINT)
-		paragraph(68,550,"졸업 당시의 성장과 소감은 저장되지 않았습니다. 기존 활동 이력과 개인 전투 기록을 볼 수 있습니다.",329,18,FAINT,33)
-		_history(a,453,139,951,8)
-	btn(36,794,278,76,"명부로",func(): mode="archive",0,21)
-	btn(1052,794,352,76,"개인 전투 기록",func(): past_member=a.p; history_page=0; go("records"),3,20)
+		_alumni_profile(a)
+		match book_section:
+			1:
+				_history(a,453,139,951,5 if r else 8)
+				if r: _remarks(r)
+			3: _alumni_deeds(a.career)
+			_: _alumni_growth(a)
+	_alumni_navigation(a)
+	if hire_pending: _confirm_hire(a)
 
 func _history(a,x,y,width,count):
 	box(x,y,width,428 if count==5 else 627,PANEL)

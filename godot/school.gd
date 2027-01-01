@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Career = preload("res://career.gd")
 const Affinity = preload("res://affinity.gd")
 const Modules = preload("res://modules.gd")
 const Milestones = preload("res://milestones.gd")
@@ -17,8 +18,8 @@ const TACTICS = {"adaptive":"균형", "flank":"측면 돌파", "kite":"거리 �
 const PATHS = {"royal":"왕립 길드", "north":"북부 길드", "east":"동부 탐사단", "teacher":"아카데미 교관", "hero":"소속 모험가"}
 const JOBS = [["밀수단의 숨은 부두","수문 아래의 울음","무너진 둑길"],["빛바랜 석판","묻힌 제단","발굴대의 실종"],["봉화대 탈환","눈보라 속 발자국","빙벽의 동굴"],["방벽 재건","황혼의 초소","고성의 지하실"]]
 const VETS = [["에르만","shield",139,"hold"],["리엔","bow",140,"kite"],["이리스","staff",141,"adaptive"],["표르","axe",142,"flank"]]
-const SAVE_PATH = "user://guild_16.save"
-const SAVES = [SAVE_PATH,"user://guild_15.save","user://guild_13.save","user://guild_12.save","user://guild_11.save","user://guild_10.save","user://guild_09.save"]
+const SAVE_PATH = "user://guild_17.save"
+const SAVES = [SAVE_PATH,"user://guild_16.save","user://guild_15.save","user://guild_13.save","user://guild_12.save","user://guild_11.save","user://guild_10.save","user://guild_09.save"]
 
 static func has_save_file():
 	return SAVES.any(func(path):return FileAccess.file_exists(path))
@@ -52,7 +53,7 @@ func resume(path=SAVE_PATH):
 	var file = FileAccess.open(path, FileAccess.READ)
 	if not file: return false
 	var data = file.get_var()
-	if not data is Dictionary or data.get("version") not in [9,10,11,12,13,15,16]: return false
+	if not data is Dictionary or data.get("version") not in [9,10,11,12,13,15,16,17]: return false
 	var people=data.roster+data.group
 	for item in data.alumni: people.append(item.p)
 	for offer in data.offers+[data.trip]:
@@ -67,8 +68,10 @@ func resume(path=SAVE_PATH):
 		Research.upgrade(p)
 		if p not in data.group: auto_evolve(p)
 	for p in people: Advising.initialise(p)
-	data.version=16
+	data.version=17
 	g = data
+	for a in g.alumni:
+		Career.initialise(a,g)
 	return true
 
 func shuffle_copy(list):
@@ -81,7 +84,7 @@ func shuffle_copy(list):
 	return values
 
 func new_game(seed_value):
-	g = {"version":16,"guides":{},"seed":seed_value,"year":1,"week":1,"gold":300,"renown":0,"quota":0,"group":[],"roster":[],"alumni":[],"world":[1,2,2,3],"trade":[50,50,50,50],"trust":[50,50,50,50],"pending":{},"used":[],"log":[],"build":[0,0,0],"event":{},"trip":{},"selected":[],"attempt":0,"offers":[],"paths":[]}
+	g = {"version":17,"guides":{},"seed":seed_value,"year":1,"week":1,"gold":300,"renown":0,"quota":0,"group":[],"roster":[],"alumni":[],"world":[1,2,2,3],"trade":[50,50,50,50],"trust":[50,50,50,50],"pending":{},"used":[],"log":[],"build":[0,0,0],"event":{},"trip":{},"selected":[],"attempt":0,"offers":[],"paths":[]}
 	intake()
 
 func intake():
@@ -175,14 +178,67 @@ func veteran(v):
 	return {"id":id,"ultimate":g.guides[id].ultimate,"name":v[0],"weapon":v[1],"stats":stats,"mastery":30,"veteran":true,
 		"skills":spec.slice(1).map(func(k): return Affinity.adapt(g.guides[id],skills[k])),"passive":spec[0],"tactic":v[3],"face":v[2]}
 
-func study(p,course,field=false):
+func graduate_by_id(id):
+	for a in g.alumni:
+		if a.p.id==id: return a
+	return {}
+
+func can_escort(a):
+	return not a.is_empty() and a.path!="teacher" and a.p.injury==0 and (a.path=="hero" or Career.is_veteran(a))
+
+func can_hire(a):
+	return g.quota>=4 and g.gold>=Career.HIRE_COST and Career.can_teach(a)
+
+func _office_action(a):
+	return g.group and not g.trip and not g.event and g.week<=52 and is_same(a,graduate_by_id(a.p.id))
+
+func select_escort(a):
+	if not _office_action(a): return false
+	if g.get("escort_id","")==a.p.id:
+		g.erase("escort_id")
+		log_entry(a.p.name+"  ·  후배 동행 지명 해제")
+	elif can_escort(a):
+		g.escort_id=a.p.id
+		log_entry(a.p.name+"  ·  길드 의뢰 동행자로 지명")
+	else: return false
+	_refresh_escorts()
+	return true
+
+func escort_on_rematch(a):
+	return g.get("rematch",{}).get("mentor",{}).get("id","")==a.p.id
+
+func hire_teacher(a):
+	if not _office_action(a) or not can_hire(a) or not Career.hire(a,g): return false
+	if g.get("escort_id","")==a.p.id: g.erase("escort_id")
+	if escort_on_rematch(a):
+		log_entry(g.rematch.name+"  ·  동행자 교관 부임으로 재도전 종료")
+		g.erase("rematch")
+	_refresh_escorts()
+	log_entry("%s  ·  %s 전담 교관 부임  /  -%d G"%[a.p.name,WEAPONS[a.career.specialty],Career.HIRE_COST])
+	return true
+
+# Swapping a mentor never rerolls dungeons or changes a committed expedition.
+func _refresh_escorts():
+	var choice=graduate_by_id(g.get("escort_id",""))
+	var fallback={}
+	if not can_escort(choice):
+		choice={}
+		for a in g.alumni:
+			if a.path=="hero" and can_escort(a):
+				fallback=a.p
+				break
+	for offer in g.offers:
+		offer.mentor=choice.p if choice else (fallback if offer.rank==1 else {})
+
+func study(p,course,field=false,mentor={}):
+	var coaching=""
 	if p.injury>0:
 		p.injury-=1
 		course="rest"
 	if course=="rest":
 		p.mood = mini(100,p.mood+2)
 		p.fatigue = maxi(0,p.fatigue-42-g.build[1]*6)
-		return
+		return coaching
 	var factor = 0.55 if p.fatigue>=80 else 1.0
 	var teachers = g.alumni.filter(func(a): return a.path=="teacher").size()
 	factor *= clampf(0.85+p.mood/400.0,0.85,1.1)
@@ -191,6 +247,18 @@ func study(p,course,field=false):
 		var candidates = shuffle_copy(WEAPONS.keys())
 		candidates.sort_custom(func(a,b): return p.seen[a]<p.seen[b])
 		course = candidates.front()
+	var coach=mentor if field else Career.specialist(g,course)
+	if coach:
+		var c=coach.career
+		var same=c.specialty==course
+		var boost=(0.10 if same else 0.05) if field else Career.bonus(coach)
+		factor*=1.0+boost
+		coaching="%s %s  ·  효율 +%d%%"%[coach.p.name,"선배" if field else "교관",roundi(boost*100)]
+		if p.id not in c.pupils:
+			c.pupils[p.id]=p.name
+			if not field:
+				coach.history.push_front("%d기 %02d주   %s에게 %s 지도 시작"%[g.year,g.week,p.name,WEAPONS[course]])
+			notes.append("%s  ·  %s 지도 시작"%[p.name,coaching])
 	p.fatigue = mini(100,p.fatigue+(18 if field else 12)-g.build[1])
 	if course in WEAPONS:
 		p.seen[course] += 1
@@ -247,6 +315,7 @@ func study(p,course,field=false):
 	if p.fatigue>=90 and rng.randf()<0.25:
 		p.injury=1
 		notes.append(p.name+"  ·  과로로 다음 주 휴식")
+	return coaching
 
 func offers():
 	rng.seed = g.seed+g.year*277+g.week*717
@@ -255,18 +324,14 @@ func offers():
 	for i in 3:
 		var r = regions[i]
 		var v = VETS[rng.randi_range(0,3)]
-		var mentor = {}
-		for a in g.alumni:
-			if a.path=="hero" and i==0:
-				mentor = a.p
-				break
 		var rooms = [["전투"]]
 		for j in rng.randi_range(1,3):
 			rooms.append(shuffle_copy(["야영","보물","전투"]).slice(0,2))
 		rooms.append(["우두머리"])
-		g.offers.append({"area":AREAS.keys()[r],"name":JOBS[r][rng.randi_range(0,2)],"rank":i+1,"pay":(i+1)*40+g.world[r]*4+roundi((g.trade[r]+g.trust[r]-100)*0.22)+rng.randi_range(1,20),"v":v,"mentor":mentor,"rooms":rooms,"seed":rng.randi()})
+		g.offers.append({"area":AREAS.keys()[r],"name":JOBS[r][rng.randi_range(0,2)],"rank":i+1,"pay":(i+1)*40+g.world[r]*4+roundi((g.trade[r]+g.trust[r]-100)*0.22)+rng.randi_range(1,20),"v":v,"mentor":{},"rooms":rooms,"seed":rng.randi()})
+	_refresh_escorts()
 
-func advance(field_ids=[],win=true):
+func advance(field_ids=[],win=true,mentor={}):
 	if g.trip or g.event or not g.group or g.week>52: return
 	if g.week%13==0 and field_ids.size()!=3: return
 	notes=[]
@@ -274,27 +339,19 @@ func advance(field_ids=[],win=true):
 	for p in g.group:
 		var previous = {"focus":p.focus,"xp":p.xp.get(p.focus,0),"known":p.known.size(),"levels":p.levels.duplicate(),"stats":p.stats.duplicate(),
 			"fatigue":p.fatigue,"mana":p.mana,"injury":p.injury}
+		var coaching=""
 		if p.id in field_ids:
-			study(p,p.weapon,true)
+			coaching=study(p,p.weapon,true,mentor)
 			if not win: p.fatigue=mini(100,p.fatigue+10)
-		else: study(p,p.plan[g.week-1])
+		else: coaching=study(p,p.plan[g.week-1])
 		_record_lesson(p,previous,p.id in field_ids,win)
+		if coaching: p.studies.back().coaching=coaching
 		p.trend.append(p.levels.duplicate())
 	progress_research(field_ids)
 	for i in 4:
 		g.world[i] = clampi(g.world[i]+rng.randi_range(-1,1),1,5)
-	if g.week%4==0:
-		for a in g.alumni:
-			var r = rng.randi_range(0,3)
-			var task = ["보급대 호위","유물 발굴","봉화 복구","성문 방어"][r]
-			if a.path=="teacher": task="훈련 교본 집필"
-			if a.until>0 and a.until <= (g.year-1)*52+g.week:
-				a.path="free"
-				a.until=0
-				task="길드 계약 만료"
-			a.history.push_front("%d기 %d주   %s"%[g.year,g.week,task])
-			if a.path=="hero": g.gold+=8
-			if a.path!="teacher" and rng.randf()<0.3: g.world[r]=maxi(1,g.world[r]-1)
+	for msg in Career.weekly(g):
+		notes.push_front(msg)
 	if g.week%13==0: g.gold+=50
 	if g.week%13==5:
 		var season = int(g.week/13.0)
@@ -364,6 +421,9 @@ func rematch_deadline():
 func can_revisit():
 	var r=g.get("rematch",{})
 	if not r or g.event or g.trip or g.week%13==0 or g.week>r.expires: return false
+	if r.mentor:
+		var a=graduate_by_id(r.mentor.id)
+		if not can_escort(a): return false
 	for id in r.ids:
 		if not g.group.any(func(p):return p.id==id and not p.injury): return false
 	return true
@@ -498,8 +558,18 @@ func resolve_battle(success,units,honors=false):
 		g.renown+=t.rank
 	if not success: _remember_retreat(t,units)
 	log_entry(("재도전  ·  " if t.get("returning",false) else "")+t.name+(" 완수  ·  +%d G"%(t.pay+t.loot) if success else " 철수  ·  현장 경험 획득"))
+	var mentor=graduate_by_id(t.mentor.id) if t.mentor else {}
+	if mentor and Career.escort(mentor,g,success):
+		var c=mentor.career
+		var p=mentor.p
+		c.region=AREAS.keys().find(t.area)
+		c.activity="후배와 "+t.name+(" 완수" if success else " 철수")
+		var growth=Career.grow(mentor) if success else ""
+		var names_on_trip=g.group.filter(func(k):return k.id in t.ids).map(func(k):return k.name)
+		mentor.history.push_front("%d기 %02d주   %s  ·  %s"%[g.year,g.week,c.activity,", ".join(names_on_trip)])
+		log_entry("%s 선배  ·  %s  %s"%[p.name,c.activity,growth])
 	g.trip={}
-	advance(t.ids,success)
+	advance(t.ids,success,mentor)
 
 func choices():
 	if g.quota>=4: return PATHS.keys()
@@ -518,6 +588,7 @@ func assign(path):
 	p.injury=0
 	g.paths.append(path)
 	g.alumni.push_front({"yearbook":report,"p":p,"path":path,"until":g.year*52+52 if path in ["royal","north","east"] else 0,"history":["%d기 졸업  ·  %s"%[g.year,PATHS[path]]]})
+	Career.initialise(g.alumni.front(),g)
 	log_entry(p.name+"  ·  "+PATHS[path]+" 계약  +%d G"%fee)
 	if g.paths.size()==3:
 		g.year+=1

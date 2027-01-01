@@ -113,7 +113,11 @@ func _week_summary(index,n):
 		course=course_name(row.course)
 		if row.recovering: course="부상 회복"
 		elif row.field or row.planned=="trial": course=_study_kind(row)+" · "+S.WEAPONS.get(row.course,course)
-	label(x+124,260,course,17,MINT if row else FAINT,166)
+	if row.get("coaching",""):
+		label(x+124,250,course,16,MINT,166)
+		label(x+124,275,row.coaching,15,BLUE,166)
+	else:
+		label(x+124,260,course,17,MINT if row else FAINT,166)
 	line_at(x+18,308,408)
 	if row:
 		label(x+18,319,_week_growth(row),17,WHITE,298)

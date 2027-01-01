@@ -6,6 +6,8 @@ const Evolution=preload("res://evolution.gd")
 const MIN_BATTLES=20
 const MIN_WEEKS=10
 const MASTERY=[80,50]
+const STANDARDS={"counters":3,"interrupts":2,"pushes":4,"guards":4,"kills":5}
+const MOMENTS={"counters":"counter","interrupts":"interrupt","pushes":"push","guards":"stand","kills":"tide"}
 const Invention=preload("res://invention.gd")
 # Used only to finish a v0.11 project that the director already committed to.
 const OLD_PROJECTS = {
@@ -104,22 +106,38 @@ static func progress(p):
 		if ids.size()<=i or h.mastery.get(ids[i],0)<MASTERY[i]: ready=false
 	return {"ready":ready,"ids":ids,"battles":battles,"weeks":weeks}
 
+# Familiar feats need either a stronger showing or a second demonstration.
+# A saved clue, or an already earned proposal that was declined, never expires.
+static func targets(p):
+	var goal=STANDARDS.duplicate()
+	if p.chronicle.has("clue") or p.research.get("stage")=="seeking": return goal
+	var recent=p.chronicle.history.slice(0,10)
+	for key in goal:
+		var repeats=0
+		var best=0
+		for entry in recent:
+			var n=entry.get("feats",{}).get(key,0)
+			if entry.get("won",false) and n>=STANDARDS[key]:
+				repeats+=1
+				best=maxi(best,n)
+		if repeats>=3: goal[key]=best+1
+	return goal
+
 # Only this victory may supply the decisive moment. Never borrow an
 # earlier highlight, or count the qualifying fight towards its own gate.
-static func decisive(h,f):
+static func decisive(h,f,goal=STANDARDS):
 	if h.get("kind")=="rescue": return h
 	if f.clutch: return {"kind":"clutch"}
 	if f.get("boss_finish",0): return {"kind":"boss"}
-	for pair in [["counter","counters",3],["interrupt","interrupts",2],["push","pushes",4]]:
-		if f.get(pair[1],0)>=pair[2]:
-			return h if h.get("kind")==pair[0] else {"kind":pair[0]}
-	if f.get("guards",0)>=4: return {"kind":"stand"}
-	if f.get("kills",0)>=5: return {"kind":"tide"}
+	for key in goal:
+		if f.get(key,0)>=goal[key]:
+			return h if h.get("kind")==MOMENTS[key] else {"kind":MOMENTS[key]}
 	return {}
 
 static func record(p:Dictionary, u:Dictionary, won:bool, date:String, skills:Dictionary, week_id:String=""):
 	var h=p.chronicle
 	var eligible=not p.ultimate and p.research.get("stage","seeking")=="seeking" and progress(p).ready
+	var goals=targets(p) if eligible else {}
 	h.weeks[week_id if week_id else date.get_slice("   ",0)]=true
 	var feats=u.get("feats",{}).duplicate()
 	feats.battles=1
@@ -145,8 +163,11 @@ static func record(p:Dictionary, u:Dictionary, won:bool, date:String, skills:Dic
 		Evolution.record(p,u,feats,date)
 		return
 	if not eligible or u.hp<=0 or not won: return
-	var scene=decisive(highlight,feats)
-	if scene.is_empty(): return
+	var scene=decisive(highlight,feats,goals)
+	if scene.is_empty():
+		if decisive(highlight,feats): h.clue=date
+		return
+	h.erase("clue")
 	var event=scene.kind
 	var moment=entry.duplicate(true)
 	moment.highlight=scene

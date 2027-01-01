@@ -45,6 +45,7 @@ func _draw():
 		"pattern": pattern()
 		"journal": journal()
 		"weekly": week_review()
+		"proposals": proposals()
 		"counsel": counseling()
 		"planning": planning()
 		"debrief": debrief()
@@ -82,6 +83,7 @@ func back_screen():
 		reset_magnification()
 		return
 	match mode:
+		"proposals": review_sparks()
 		"settings": go(settings_return)
 		"confirm": go("title")
 		"rematch": go("guild")
@@ -94,8 +96,13 @@ func back_screen():
 			else: home()
 		"pattern": go("student")
 		"journal": go("analysis")
-		"counsel","guild","student","analysis","buildings","archive","skills": home()
-		"alumnus": mode="archive"
+		"counsel","guild","student","analysis","buildings","skills": home()
+		"archive":
+			if alumni_from_guild: _alumni_guild()
+			else: home()
+		"alumnus":
+			if hire_pending: hire_pending=false
+			else: mode="archive"
 		"module": mode="skills"
 		"blueprint","evolution": go("research")
 		"affinity": go("student")

@@ -34,6 +34,43 @@ func experienced(p):
 		p.chronicle.casts[id]=6
 		p.chronicle.mastery[id]=80 if id=="bash" else 50
 
+func personal_goals():
+	var s=school()
+	var group=s.g.group
+	for i in group.size():
+		var p=group[i]
+		experienced(p)
+		p.chronicle.totals.battles=19
+		# Three students, the same gates, three different personal records.
+		for j in 10:
+			p.chronicle.history.append({"won":true,"feats":{"guards":4+i}})
+		p.chronicle.history.append({"won":true,"feats":{"guards":20}})
+		Research.record(p,{"hp":50,"feats":{"guards":4}},true,"20전",s.skills)
+		check(not p.research and not p.chronicle.has("clue"),"no clue or proposal in the qualifying fight")
+		check(Research.targets(p).guards==5+i,"personal goal ignores records outside ten fights")
+		var down=p.duplicate(true)
+		Research.record(down,{"hp":0,"feats":{"guards":4}},true,"쓰러짐",s.skills)
+		Research.record(down,{"hp":50,"feats":{"guards":4}},false,"패배",s.skills)
+		check(not down.chronicle.has("clue"),"only surviving winners earn clues")
+		for rare in ["clutch","boss","rescue"]:
+			var copy=p.duplicate(true)
+			var u={"hp":10 if rare=="clutch" else 50,"max_hp":100,"feats":{"boss_finish":int(rare=="boss")}}
+			if rare=="rescue": u.highlight={"kind":"rescue","ally":"동료","hp":8}
+			Research.record(copy,u,true,"특별한 승리",s.skills)
+			check(copy.research.event.highlight.kind==rare,"rare moment stays immediate "+rare)
+		Research.record(p,{"hp":50,"feats":{"guards":5}},true,"21전",s.skills)
+	check(group[0].research.event.date=="21전","personal record immediately inspires")
+	for p in group.slice(1):
+		check(not p.research and p.chronicle.clue=="21전" and Research.targets(p)==Research.STANDARDS,"repeat earns a clue")
+	var copy=School.new()
+	if not check(s.save_game(save) and copy.resume(save) and copy.g==s.g,"clue survives save"): return
+	var next=copy.g.group[1]
+	Research.record(next,{"hp":50},true,"22전",copy.skills)
+	check(not next.research and next.chronicle.has("clue"),"routine victory does not spend a clue")
+	Research.record(next,{"hp":50,"feats":{"guards":4}},true,"23전",copy.skills)
+	check(next.research.event.date=="23전" and next.research.event.feats.guards==4 and not next.chronicle.has("clue"),"new event supplies the proposal")
+	check(Research.skip(next) and Research.targets(next)==Research.STANDARDS,"declining a proposal retains readiness")
+
 func campaign():
 	var s=school()
 	var g=s.g
@@ -156,7 +193,7 @@ func legacy():
 		for key in ["chronicle","research","ultimate"]: p.erase(key)
 	var other=School.new()
 	check(s.save_game(save) and other.resume(save),"legacy v10")
-	check(other.g.version==16 and other.g.guides.is_empty() and other.g.group[0].chronicle.totals.is_empty(),"upgrade")
+	check(other.g.version==17 and other.g.guides.is_empty() and other.g.group[0].chronicle.totals.is_empty(),"upgrade")
 	check(other.g.group[0].decks==s.g.group[0].decks,"preserve original skills")
 
 func edit_and_resume():
@@ -251,6 +288,7 @@ func legacy_eleven():
 	check(not copy.g.group[2].research,"uncommitted legacy proposal waits for a qualifying event")
 
 func _initialize():
+	personal_goals()
 	edit_and_resume()
 	independent_evidence()
 	legacy_eleven()

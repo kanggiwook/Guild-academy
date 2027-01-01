@@ -81,7 +81,7 @@ func office():
 		if key=="counsel" and waiting_list(): center(157,y+12,45,waiting_list(),18,GOLD,true)
 		if key=="guild" and g.get("rematch",{}) and g.week%13: draw_circle(Vector2(190,y+26),5,GOLD)
 		if key=="weekly" and new_skills(): center(157,y+12,45,new_skills(),18,GOLD,true)
-		if key=="research" and g.group[who].research.get("stage")=="spark":
+		if key=="research" and spark_ids():
 			draw_circle(Vector2(190,y+26),4,GOLD)
 	line_at(15,804,192)
 	draw_rect(Rect2(223,0,1217,87),Color("17202b"))
@@ -136,6 +136,7 @@ func roster_table():
 		line_at(255,y,818)
 		if j==who: draw_rect(Rect2(255,y,3,65),MINT)
 		hero(pupil,298,y+55,1.16)
+		if pupil.research.get("stage")=="spark": draw_circle(Vector2(330,y+18),5,GOLD)
 		label(341,y+19,pupil.name,17,WHITE,73,0,true)
 		glyph(weapon_icon(pupil.weapon),424,y+32,18,WHITE)
 		label(442,y+19,S.WEAPONS[pupil.weapon],16,WHITE)
@@ -325,7 +326,9 @@ func mobile_office():
 		hero(p,x+67,239,2.12)
 		label(x+145,149,p.name,27,WHITE,174,0,true)
 		label(x+294,151,"%s %.1f"%[S.WEAPONS[p.weapon],p.levels[p.weapon]],23,MINT)
-		label(x+145,204,"피로 %d"%p.fatigue,21,GOLD if p.fatigue>65 else FAINT)
+		if p.research.get("stage")=="spark":
+			label(x+145,204,"연구 제안",21,GOLD)
+		else: label(x+145,204,"피로 %d"%p.fatigue,21,GOLD if p.fatigue>65 else FAINT)
 		label(x+264,204,current_class(p,g.week-1),21,WHITE)
 	box(24,284,533,471)
 	label(51,310,pupil.name,29,WHITE,-1,0,true)
@@ -347,7 +350,7 @@ func mobile_office():
 		label(610,447,"분기 실습  ·  "+S.AREAS.values()[int(g.week/13.0)-1],30,GOLD)
 		label(610,526,"학생 세 명만으로 모든 무리를 토벌하세요.",24)
 		label(610,614,"보충 훈련  %d회"%g.attempt,23,MINT)
-	btn(24,781,315,94,"고유기 진화" if pupil.get("growth",{}).get("pending",[]) else "고유기 연구",func(): go("research"),0,25)
+	btn(24,781,315,94,"연구 제안 확인" if pupil.research.get("stage")=="spark" else ("고유기 진화" if pupil.get("growth",{}).get("pending",[]) else "고유기 연구"),func(): go("research"),0,25)
 	btn(355,781,315,94,"주간 보고"+("   ·   %d"%new_skills() if new_skills() else ""),func(): go("weekly"),2 if new_skills() else 0,25)
 	btn(686,781,315,94,"학생 상담"+("   ·   %d"%waiting_list() if waiting_list() else ""),func(): navigate("counsel"),2 if waiting_list() else 0,25)
 	btn(1017,781,399,94,"출전 전술" if exam else "길드 의뢰",func(): navigate("student" if exam else "guild"),2,26)
@@ -397,3 +400,41 @@ func analysis():
 	btn(32,794,267,75,"원장실",home,0,21)
 	btn(759,794,303,75,"주별 교육 기록",func(): go("journal"),3,20)
 	btn(1081,794,326,75,g.group[who].name+"  ·  학생 관리",func(): go("student"),1,20)
+
+# Preserve simultaneous achievements. Offer a single decision point instead
+# of interrupting a dungeon run once per student. Reading is not declining.
+func review_sparks(index=-1,delegate=false):
+	if mode!="proposals": return
+	var ids=spark_ids()
+	if index>=0 and index not in ids: return
+	for i in ids:
+		var p=g.group[i]
+		p.research.seen=true
+		if delegate: s.start_research(p,"self")
+	commit()
+	if index>=0:
+		who=index
+		go("research")
+	else: home()
+
+func proposals():
+	var ids=spark_ids()
+	header("고유기 연구 제안","%d기   /   %02d주"%[g.year,mini(g.week,52)])
+	label(37,140,"각자의 전투에서 얻은 깨달음",26,WHITE,-1,0,true)
+	label(37,192,"한 명의 설계를 먼저 열어도 나머지 제안은 남습니다. 원장실에서 해당 학생을 선택하고 고유기 연구를 여세요.",19,FAINT)
+	for j in ids.size():
+		var i=ids[j]
+		var p=g.group[i]
+		var r=p.research
+		var y=251+j*161
+		box(36,y,1368,146,PANEL,EDGE)
+		hero(p,108,y+122,2.24)
+		label(196,y+28,p.name,24,GOLD,162,0,true)
+		label(196,y+80,S.WEAPONS[r.weapon],19,BLUE)
+		label(375,y+21,r.event.date,17,FAINT,720)
+		label(375,y+57,Research.event_text(r.event),20,WHITE,720,0,true)
+		label(375,y+96,"“"+r.quote+"”",18,MINT,720)
+		btn(1120,y+32,252,82,"설계 살펴보기",func(): review_sparks(i),3,21)
+	label(37,746,"졸업까지 보류한 제안은 계약 후 졸업생이 직접 연구합니다.",18,FAINT)
+	btn(36,797,358,75,"제안을 보관하고 계속",func(): review_sparks(),0,20)
+	btn(1001,797,403,75,"모두 자율 연구 시작",func(): review_sparks(-1,true),1,21)

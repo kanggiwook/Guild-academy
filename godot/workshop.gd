@@ -65,6 +65,7 @@ func menu_return():
 
 func research_banner(p):
 	if p.has("growth") and p.growth.pending: return "궁극기 진화 가능"
+	if p.chronicle.has("clue"): return "고유기 단서 확보"
 	match p.research.get("stage",""):
 		"spark": return "새로운 깨달음"
 		"seeking": return "다음 영감을 기다리는 중"
@@ -335,10 +336,12 @@ func module_detail():
 
 func requirements(p):
 	var progress_data=Research.progress(p)
-	center(444,287,960,"결정적인 순간을 기다리는 중" if progress_data.ready else "고유기를 창안하려면",26,GOLD,true)
-	center(444,342,960,"실전에 쓴 기술 두 가지를 깊이 익히고, 여러 주에 걸쳐 전투 경험을 쌓으세요.",17,FAINT)
+	var clue=p.chronicle.get("clue","")
+	var heading="결정적인 순간을 기다리는 중" if progress_data.ready else "고유기를 창안하려면"
+	center(444,271,960,"고유기 단서 확보" if clue else heading,26,GOLD,true)
+	center(444,318,960,"네 조건을 채운 다음 전투부터 아래 활약 중 하나를 달성하고 살아남아 승리하세요.",17,FAINT)
 	for i in 4:
-		var y=411+i*63
+		var y=375+i*52
 		var title="실전 참전" if i==0 else "출전한 주"
 		var current=progress_data.battles if i==0 else progress_data.weeks
 		var need=Research.MIN_BATTLES if i==0 else Research.MIN_WEEKS
@@ -353,9 +356,20 @@ func requirements(p):
 		label(514,y,title,17,WHITE,245)
 		bar(765,y+10,414,8,minf(1,current/float(need)),MINT if current>=need else GOLD)
 		label(1182,y,"%d / %d"%[current,need],17,MINT if current>=need else WHITE,136,2)
-	line_at(512,667,818)
-	center(444,690,960,"네 조건을 채운 뒤 특별한 활약을 펼치고 살아남아 승리해야 영감을 얻습니다.",17,MINT)
-	center(444,729,960,"위기 동료 구조 · 우두머리 결정타 · 빈사 생존 · 한 전투에서 시전 2회 차단 등",16,FAINT)
+	line_at(512,575,818)
+	center(444,596,960,"위기 동료 구조    /    우두머리 결정타    /    체력 20% 이하 생존",18,MINT)
+	var goals=Research.targets(p)
+	var row=[]
+	for key in goals:
+		var value=str(goals[key])
+		if goals[key]>Research.STANDARDS[key]: value="%d→%s"%[Research.STANDARDS[key],value]
+		row.append(Research.FEATS[key]+" "+value+"회")
+	center(444,637,960,"한 전투에서    "+"   /   ".join(row),17,WHITE)
+	if clue:
+		center(444,691,960,clue+"에서 단서를 얻어 다음 활약은 기본 횟수로 충분합니다.",17,GOLD)
+	elif p.research.get("stage")!="seeking":
+		center(444,690,960,"최근 10전 중 3승 이상에서 해낸 활약은 그 기간의 승리 기록을 경신하면 바로 영감을 얻습니다.",16,FAINT)
+		center(444,725,960,"늘어난 목표에 못 미쳐도 기본 횟수를 채우면 단서를 얻고, 다음부터는 기본 횟수만 필요합니다.",16,BLUE)
 	if not past_member: btn(775,789,300,54,"기술과 특성",func(): go("skills"),3)
 
 func growth_panel(p):

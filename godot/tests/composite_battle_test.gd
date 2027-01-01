@@ -76,6 +76,58 @@ func conditions():
 	sim._release(u)
 	check(u.energy==100 and not sim.events and not u.preparing,"expired condition did not cancel")
 
+func unused_ultimates():
+	const Report=Battle.UltimateReport
+	var sim=fixture(skill("ally_low","stand","single",true))
+	var u=sim.units[0]
+	var patient=sim.units[1]
+	var foe=sim._active[0]
+	check(Report.explain(patient).is_empty(),"no diagnostic for a unit with no ultimate")
+	u.energy=20
+	for i in 3:
+		sim.tick+=1
+		sim._cast(u,foe,true)
+	check(u.ultimate_misses=={Report.CONDITION:3} and Report.explain(u)[0].contains("35%"),"count decisions not targets, trigger before resource")
+	patient.hp=30
+	patient.pos=Vector2(850,500)
+	sim._cast(u,foe,true)
+	check(Report.explain(u)[0].contains("사거리"),"an injured ally was outside reach")
+	patient.pos=Vector2(650,500)
+	sim._cast(u,foe,true)
+	var why=Report.explain(u)
+	check(why[0].contains("기력") and why[0].contains("33") and why[1].length()>0,"valid target but insufficient energy")
+	u.energy=100
+	sim._cast(u,foe,true)
+	check(Report.explain(u)[0].contains("전투 종료"),"fight could end before release")
+	patient.hp=60
+	sim.tick+=2
+	sim._release(u)
+	check(Report.explain(u)[0].contains("조건 해제") and u.energy==100,"lost condition at release overrides earlier misses")
+	patient.hp=30
+	sim._cast(u,foe,true)
+	sim.tick+=2
+	sim._release(u)
+	check(u.ultimate_casts==1 and Report.explain(u).is_empty(),"successful cast suppresses earlier failures")
+	for reason in ["시전 차단","대상 사라짐","사거리","속박","경로","마나","전투 불능"]:
+		sim=fixture(skill("ready","dash"))
+		u=sim.units[0]
+		foe=sim._active[0]
+		sim._active=[foe]
+		u.ultimate.modules.resource="mana"
+		sim._cast(u,foe,true)
+		match reason:
+			"시전 차단": sim._interrupt(foe,u)
+			"대상 사라짐": foe.hp=0
+			"사거리": foe.pos.x+=300
+			"속박": sim._apply(u,"root",12)
+			"경로": sim.blocks.append(Rect2(550,450,10,100))
+			"마나": u.mana=12
+			"전투 불능": sim._damage(foe,u,1000)
+		sim.tick+=2
+		if u.preparing: sim._release(u)
+		why=Report.explain(u)
+		check(why and why[0].contains(reason) and why[1].length()>0,"release failure "+reason)
+
 func support_effects():
 	for area in ["single","circle","party"]:
 		var s=skill("ally_low","stand",area,true)
@@ -203,6 +255,7 @@ func generated():
 	check(pack._cast(pack.units[0],pack._active[0]),"crowd independent of blast radius")
 
 func _initialize():
+	unused_ultimates()
 	generated()
 	conditions()
 	support_effects()

@@ -257,45 +257,6 @@ func admin():
 		btn(x+29,535,385,61,"최고 단계" if g.build[i]==3 else "증축    %d G"%cost,func(): g.build[i]+=1; g.gold-=cost; commit(),1 if g.build[i]<3 and g.gold>=cost else -1)
 	btn(1102,798,302,63,"원장실",func(): home(),3)
 
-func archive():
-	school_header("세계와 졸업생")
-	for i in 4:
-		var x=36+i*346
-		box(x,139,330,136)
-		label(x+19,151,S.AREAS.values()[i],20,WHITE,-1,0,true)
-		label(x+19,192,"위험도    %d  /  5"%g.world[i],16,FAINT)
-		for j in 5: marker(x+179+j*27,205,RED if g.world[i]>j else EDGE,7)
-		label(x+19,231,"교역 %d    /    신뢰 %d"%[g.trade[i],g.trust[i]],16,BLUE)
-	for i in 2:
-		btn(36+i*240,293,226,48,["졸업생 명부","운영 일지"][i],func(): archive_tab=i; page=0,2 if archive_tab==i else 0)
-	label(600,302,"독립 달성" if g.quota>=4 else "왕립 길드 우선 공급   %d / 4"%g.quota,19,GOLD)
-	var items=g.alumni if archive_tab==0 else g.log
-	if items.is_empty(): label(36,409,"첫 기수가 졸업하면 이곳에서 근황을 확인할 수 있습니다.",19,FAINT)
-	for i in 6:
-		if page*6+i>=items.size(): break
-		var row=items[page*6+i]
-		var y=365+i*70
-		box(36,y,1368,64)
-		if archive_tab==1: label(60,y+17,row,17,WHITE,1313)
-		else:
-			hero(row.p,84,y+57,1.1)
-			label(145,y+16,row.p.name,19,GOLD)
-			label(364,y+17,S.PATHS.get(row.path,"자유 모험가"),18,BLUE)
-			label(621,y+16,row.history[0],17,WHITE,420)
-			label(1050,y+16,"희망  "+S.PATHS[S.Advising.career(row.p)],15,MINT,155,0)
-			btn(1216,y+10,161,43,"졸업 기록",func(): pick=page*6+i; mode="alumnus")
-	pages(36,831,260,maxi(1,ceili(items.size()/6.0)))
-	btn(1133,818,270,57,"원장실",func(): home(),3)
-	if mode=="alumnus":
-		buttons.clear()
-		draw_rect(Rect2(0,0,1440,900),Color(0,0,0,0.7))
-		var a=g.alumni[pick]
-		box(376,103,688,694)
-		label(423,147,a.p.name+"  ·  "+S.PATHS.get(a.path,"자유 모험가"),24,GOLD)
-		for i in mini(12,a.history.size()): label(425,210+i*38,a.history[i],17)
-		btn(429,702,289,51,"개인 전투 기록",func(): past_member=a.p; history_page=0; go("records"),3)
-		btn(732,702,276,51,"명부로",func(): mode="archive")
-
 func incident():
 	var e=g.event
 	school_header("길드 속보" if e.has("region") else "교내 안건")

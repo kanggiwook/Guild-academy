@@ -3,6 +3,7 @@ extends RefCounted
 const Orders = preload("res://orders.gd")
 const Traits = preload("res://traits.gd")
 const Modules = preload("res://modules.gd")
+const UltimateReport = preload("res://ultimate_report.gd")
 
 # All positions are world-space feet. The renderer may run at any frame rate.
 const SIZE := Vector2(2400, 1600)
@@ -286,6 +287,7 @@ func _add_human(s: Dictionary, pos: Vector2) -> void:
 	var ultimate: Dictionary = s.get("ultimate",{})
 	if ultimate.has("modules") and str(ultimate.get("owner",u.id))==u.id:
 		u.ultimate = ultimate.duplicate(true)
+		u.ultimate_misses = {}
 	u.magic = {}
 	for index in u.skills.size():
 		var skill := Modules.compile(u.skills[index])
@@ -718,6 +720,7 @@ func _interrupt(u:Dictionary, target:Dictionary) -> void:
 		return
 	if target.preparing.has("point"):
 		metrics.interrupts += 1
+	UltimateReport.cancel(target,UltimateReport.INTERRUPTED)
 	target.preparing = {}
 	target.ready = maxi(target.ready,tick+5)
 	target.intent = "시전 차단"
@@ -890,6 +893,7 @@ func _damage(u: Dictionary, t: Dictionary, amount: int, skill: String = "") -> v
 		t.intent = "전투 불능"
 		t.order_active = false
 		t.status = "전투 불능"
+		UltimateReport.cancel(t,UltimateReport.DOWN)
 		t.preparing = {}
 		u.kills += 1
 		if u.side==0:
@@ -1189,11 +1193,19 @@ func _afflicted(t:Dictionary) -> bool:
 		if _has(t,key): return true
 	return false
 
-func _matches(u:Dictionary, t:Dictionary, m:Dictionary, ally:bool=false, composed:bool=false) -> bool:
-	if t.hp<=0 or u.pos.distance_to(t.pos)>m.reach or not clear_line(u.pos,t.pos):
-		return false
-	if m.move in ["dash","intercept","break","blink","leap"] and (_has(u,"root") or not clear_line(u.pos,t.pos,12)):
-		return false
+func _obstacle(u:Dictionary, t:Dictionary, m:Dictionary, ally:bool, composed:bool) -> int:
+	if t.hp<=0: return UltimateReport.NO_TARGET
+	if not _condition_met(u,t,m,ally,composed): return UltimateReport.CONDITION
+	if u.pos.distance_to(t.pos)>m.reach: return UltimateReport.RANGE
+	if not clear_line(u.pos,t.pos): return UltimateReport.BLOCKED
+	if m.move in ["dash","intercept","break","blink","leap"]:
+		if _has(u,"root"): return UltimateReport.ROOTED
+		if not clear_line(u.pos,t.pos,12): return UltimateReport.BLOCKED
+	if not ally and m.attack in ["strike","burst"] and m.get("motion_melee",true) and _mission=="canal" and Water.crosses(u.pos,t.pos):
+		return UltimateReport.BLOCKED
+	return UltimateReport.OK
+
+func _condition_met(u:Dictionary, t:Dictionary, m:Dictionary, ally:bool, composed:bool) -> bool:
 	if m.condition=="desperate" and u.hp>u.max_hp*0.35: return false
 	if m.condition=="flanked" and _nearby(u.pos,145).size()<2: return false
 	if ally:
@@ -1203,8 +1215,6 @@ func _matches(u:Dictionary, t:Dictionary, m:Dictionary, ally:bool=false, compose
 			"patient": return t.hp<=t.max_hp*0.80
 			"support","wounded": return t.hp<t.max_hp
 		return true
-	if m.attack in ["strike","burst"] and m.get("motion_melee",true) and _mission=="canal" and Water.crosses(u.pos,t.pos):
-		return false
 	match m.condition:
 		"close": return u.pos.distance_to(t.pos)<=100
 		"marked": return _afflicted(t)
@@ -1226,29 +1236,38 @@ func _matches(u:Dictionary, t:Dictionary, m:Dictionary, ally:bool=false, compose
 			return not ally_at_risk.is_empty() and ally_at_risk.side==0 and ally_at_risk!=u and ally_at_risk.hp>0 and ally_at_risk.hp<=ally_at_risk.max_hp*0.35 and t.pos.distance_to(ally_at_risk.pos)<=190
 	return true
 
-func _skill_target(u: Dictionary, skill: Dictionary, focus: Dictionary) -> Dictionary:
+func _skill_target(u: Dictionary, skill: Dictionary, focus: Dictionary, observe:bool=false) -> Dictionary:
+	var reason := UltimateReport.NO_TARGET
 	var m: Dictionary = Modules.compile(skill).modules
 	var composed: bool = skill.get("composed",false)
 	var chosen := {}
 	if m.target=="ally":
 		var least := INF
 		for ally in _allies:
-			if not _matches(u,ally,m,true,composed):
+			var obstacle := _obstacle(u,ally,m,true,composed)
+			if obstacle!=UltimateReport.OK:
+				reason = maxi(reason,obstacle)
 				continue
 			if composed and ally.hp>=ally.max_hp and m.effects.all(func(e): return e[0]=="heal"):
+				reason = maxi(reason,UltimateReport.CONDITION)
 				continue
 			var ratio: float = float(ally.hp)/ally.max_hp
 			if ratio<least or (ratio==least and composed and u.pos.distance_to(ally.pos)<u.pos.distance_to(chosen.pos)):
 				least = ratio
 				chosen = ally
+		if observe and chosen.is_empty(): UltimateReport.miss(u,reason)
 		return chosen
 	var guard := _weakest(_allies) if m.target=="threat" or m.condition=="wounded" else {}
 	if m.condition=="wounded" and (guard.is_empty() or guard.hp>=guard.max_hp):
+		if observe: UltimateReport.miss(u,UltimateReport.CONDITION)
 		return {}
 	var best := -INF
 	for v in _active:
 		if u.order_active and u.order in ["finish","rescue","disrupt"] and v.id!=focus.id: continue
-		if not _matches(u,v,m,false,composed): continue
+		var obstacle := _obstacle(u,v,m,false,composed)
+		if obstacle!=UltimateReport.OK:
+			reason = maxi(reason,obstacle)
+			continue
 		var d: float = u.pos.distance_to(v.pos)
 		var score: float = -d
 		match m.target:
@@ -1276,6 +1295,7 @@ func _skill_target(u: Dictionary, skill: Dictionary, focus: Dictionary) -> Dicti
 		if score>best:
 			best = score
 			chosen = v
+	if observe and chosen.is_empty(): UltimateReport.miss(u,reason)
 	return chosen
 
 func _linked(u:Dictionary, t:Dictionary, m:Dictionary) -> bool:
@@ -1428,14 +1448,22 @@ func _cast(u: Dictionary, focus: Dictionary, prepare:bool=false) -> bool:
 		for i in counters:
 			sequence.erase(i)
 		sequence = counters+sequence
+	var observe:bool = not u.ultimate.is_empty() and u.ultimate_casts==0
 	for i in sequence:
 		var skill: Dictionary = u.ultimate if i==-1 else Modules.compile(u.skills[i])
 		var ready: int = u.ultimate_ready if i==-1 else u.casts.get(skill.id,0)
-		if tick<ready or not _affordable(u,skill.modules):
+		if tick<ready: continue
+		var affordable := _affordable(u,skill.modules)
+		# Resource shortage only explains a miss if a valid target existed.
+		var tracking:bool = observe and i==-1
+		if not affordable and not tracking: continue
+		var t := _skill_target(u,skill,focus,tracking)
+		if i==-1: observe = false
+		if t.is_empty(): continue
+		if not affordable:
+			UltimateReport.miss(u,UltimateReport.COST)
 			continue
-		var t := _skill_target(u,skill,focus)
-		if t.is_empty():
-			continue
+		if observe: UltimateReport.miss(u,UltimateReport.ORDER)
 		var delay: int = skill.modules.timing.windup if prepare else 0
 		if delay:
 			u.preparing = {"skill":skill,"focus":focus.id,"to":t.id,"until":tick+delay}
@@ -1497,11 +1525,12 @@ func _release(u:Dictionary) -> void:
 			_area_strike(u,plan)
 		return
 	if t.hp<=0 or (u.side==0 and _active.is_empty()):
+		UltimateReport.cancel(u,UltimateReport.NO_TARGET)
 		u.preparing = {}
 		return
 	if tick<plan.until: return
-	u.preparing = {}
 	if u.side==1:
+		u.preparing = {}
 		if u.pos.distance_to(t.pos)<=u.range+15 and clear_line(u.pos,t.pos) and not _separated(u,t):
 			var motion = {"shaman":"cast","bat":"shoot","slime":"dash","golem":"smash"}.get(u.species,"slash")
 			_context = {"skill":"","from":u.id,"windup":plan.windup,"tick":tick,"motion":motion}
@@ -1510,9 +1539,12 @@ func _release(u:Dictionary) -> void:
 			u.ready = maxi(tick+3,u.ready-plan.windup)
 		return
 	var m: Dictionary = plan.skill.modules
-	if not _affordable(u,m) or not _matches(u,t,m,m.target=="ally",plan.skill.get("composed",false)):
-		return
-	if t.side==1 and not _active.has(t): return
+	var reason := _obstacle(u,t,m,m.target=="ally",plan.skill.get("composed",false))
+	if t.side==1 and not _active.has(t): reason = UltimateReport.NO_TARGET
+	elif reason==UltimateReport.OK and not _affordable(u,m): reason = UltimateReport.COST
+	if reason!=UltimateReport.OK: UltimateReport.cancel(u,reason)
+	u.preparing = {}
+	if reason!=UltimateReport.OK: return
 	_activate(u,t,_by_id[plan.focus],plan.skill,m.timing.windup)
 
 # A defender holding the firing line can physically take a blow. This is
@@ -1688,9 +1720,9 @@ func _combat(u: Dictionary, opponents: Array) -> void:
 	if u.target!=t.id:
 		u.until = 0
 	u.target = t.id
-	if u.order=="fallback" and not _has(u,"taunt") and Orders.withdraw(self,u,opponents):
-		return
-	if u.order_active and u.order=="rescue" and Orders.screen_ally(self,u,t):
+	if (u.order=="fallback" and not _has(u,"taunt") and Orders.withdraw(self,u,opponents)) or (
+		u.order_active and u.order=="rescue" and Orders.screen_ally(self,u,t)):
+		if u.ultimate and u.ultimate_casts==0: UltimateReport.miss(u,UltimateReport.ORDER)
 		return
 	if u.side==0 and _cast(u,t,true):
 		return

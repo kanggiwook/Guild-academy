@@ -56,7 +56,17 @@ func guild():
 		if offer==i: marker(x+413,420,MINT,8)
 	var contract=g.offers[offer]
 	label(36,494,"출전 학생    %d / 3"%party_ids.size(),21,GOLD,-1,0,true)
-	label(1074,495,"길드 동행자",19,BLUE)
+	if g.alumni:
+		var aid=s.graduate_by_id(g.get("escort_id",""))
+		if aid and not s.can_escort(aid):
+			label(307,495,"%s 선배 부상 회복 중  ·  대체 동행자 배정"%aid.p.name,17,GOLD)
+		elif contract.mentor:
+			label(307,495,"선배와 실전 훈련   ·   같은 무기 효율 +10%   /   그 외 +5%",17,MINT)
+		btn(1074,477,330,56,"졸업생 동행 선택   >",func():
+			go("archive")
+			archive_tab=0
+			alumni_filter=1,3,18)
+	else: label(1074,495,"길드 동행자",19,BLUE)
 	var counter_skills=[]
 	for i in 4:
 		var x=36+i*346
@@ -72,7 +82,11 @@ func guild():
 		hero(p,x+76,689,2.5)
 		label(x+152,558,p.name,22,WHITE,-1,0,true)
 		label(x+152,597,S.WEAPONS[p.weapon]+"  ·  "+S.TACTICS[p.tactic],16,FAINT)
-		label(x+152,627,"베테랑" if i==3 else "피로  %d"%p.fatigue,16,BLUE if i==3 else FAINT)
+		var role="길드 베테랑"
+		if i==3 and contract.mentor:
+			var alum=s.graduate_by_id(p.id)
+			role="선배  ·  "+("베테랑" if alum and S.Career.is_veteran(alum) else "소속 모험가")
+		label(x+152,627,role if i==3 else "피로  %d"%p.fatigue,16,BLUE if i==3 else FAINT)
 		var chosen=s.active_ids(p) if p.has("decks") else p.skills.map(func(a): return a.id)
 		if active:
 			for id in chosen:
@@ -544,18 +558,22 @@ func report():
 		hero(u,85,y+75,1.55)
 		label(137,y+27,u.name,18,GOLD,117)
 		var values=["%d / %d"%[u.hp,u.max_hp],u.damage_done,u.healing_done,u.kills,"%d m"%roundi(u.travel/10)]
-		for j in 5: label(columns[j+1],y+27,values[j],18)
+		for j in 5: label(columns[j+1],y+(16 if u.ultimate else 27),values[j],18)
 		for j in u.skills.size():
 			var skill=u.skills[j]
 			icon(skill,834+j*106,y+(9 if u.ultimate else 23),38)
 			label(881+j*106,y+(15 if u.ultimate else 29),"×%d"%u.cast_counts[skill.id],16,WHITE)
 		var entry=Loadout.TRAITS[u.passive]
-		icon(s.skills[entry.icon],1175,y+23,38)
-		label(1225,y+14,entry.name,17,MINT)
-		label(1225,y+44,"%d회 발동"%u.triggers,15,FAINT)
+		icon(s.skills[entry.icon],1175,y+(9 if u.ultimate else 23),38)
+		label(1225,y+(4 if u.ultimate else 14),entry.name,17,MINT)
+		label(1225,y+(27 if u.ultimate else 44),"%d회 발동"%u.triggers,15,FAINT)
 		if u.ultimate:
-			icon(u.ultimate,737,y+54,23)
-			label(769,y+54,"궁극기   %s   ×%d"%[u.ultimate.name,u.ultimate_casts],14,GOLD,397)
+			icon(u.ultimate,261,y+54,23)
+			label(295,y+54,"궁극기   %s   ×%d"%[u.ultimate.name,u.ultimate_casts],16,GOLD,380)
+			var why=Battle.UltimateReport.explain(u)
+			if why:
+				label(680,y+54,why[0],16,RED,342)
+				label(1026,y+54,why[1],16,BLUE,365)
 	var m=battle.metrics
 	label(36,698,"최초 접촉 %d회     /     적 지원 %d회     /     측면 기동 %d회     /     엄폐 이동 %d회"%[m.contacts,m.supports,m.flanks,m.cover_moves],19,BLUE)
 	if first_down:

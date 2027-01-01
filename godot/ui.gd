@@ -192,7 +192,17 @@ func go(where):
 	notice_time=0
 	queue_redraw()
 
+func spark_ids():
+	var ids=[]
+	for i in g.group.size():
+		if g.group[i].research.get("stage")=="spark": ids.append(i)
+	return ids
+
 func home():
+	var ids=spark_ids()
+	if ids.size()>1 and ids.any(func(i): return not g.group[i].research.seen):
+		go("proposals")
+		return
 	for i in g.group.size():
 		var r=g.group[i].research
 		if r and not r.seen:
@@ -228,7 +238,7 @@ func title():
 		else: info("불러올 수 있는 저장 기록이 없습니다"),0 if has_save else -1,21)
 	btn(88,653,353,60,"환경 설정",func(): settings_return="title"; go("settings"),0,21)
 	if touch_ui: label(88,753,"두 손가락으로 화면 확대   ·   한 손가락으로 이동",21,MINT)
-	label(88,818,"GODOT EDITION     /     v0.16.0",15,FAINT)
+	label(88,818,"GODOT EDITION     /     v0.17.0",15,FAINT)
 	if mode in ["settings","confirm"]:
 		buttons.clear()
 		draw_rect(Rect2(0,0,1440,900),Color(0.02,0.04,0.09,0.79))

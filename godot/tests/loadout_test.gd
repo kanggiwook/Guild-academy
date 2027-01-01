@@ -62,7 +62,7 @@ func test_equipping():
 	var file=FileAccess.open(path,FileAccess.WRITE)
 	file.store_var(legacy)
 	file.close()
-	check(copy.resume(path) and copy.g.version==16,"migrate previous save")
+	check(copy.resume(path) and copy.g.version==17,"migrate previous save")
 	for old in [copy.g.group[0],copy.g.alumni[0].p,copy.g.trip.mentor,copy.g.offers[0].mentor]:
 		check(copy.active_ids(old)==["jab","cleave","chain"] and old.passive in Loadout.TRAITS,"legacy priority retained")
 	DirAccess.remove_absolute(path)
