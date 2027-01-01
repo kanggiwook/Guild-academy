@@ -1,16 +1,17 @@
 // The same catalog and effect drawing routines serve training and combat.
 const skillGroups={sword:'검술',spear:'창술',bow:'궁술',magic:'공통 마법'};
+const elements={fire:'화염',ice:'냉기',storm:'번개',earth:'대지',wind:'바람',light:'빛',shadow:'암흑',nature:'자연'};
 let preview, demoStart;
 function skillIcon(id){
   const i=Engine.skills.indexOf(skillById[id]);
   return '<i class="skillArt" aria-hidden="true" style="background-position:'+
-    (i%6)*20+'% '+Math.floor(i/6)*100/3+'%"></i>';
+    (i%12)*100/11+'% '+Math.floor(i/12)*100/13+'%"></i>';
 }
 function renderSlots(){
   $('#slots').innerHTML=loadout().map(id=>{
     const s=skillById[id];
     return '<button data-slot="'+s.group+'" title="'+s.desc+'">'+skillIcon(id)+
-      '<span class="slotText"><small>'+skillGroups[s.group]+'</small><b>'+s.name+'</b></span></button>';
+      '<span class="slotText"><small>'+(elements[s.element]?elements[s.element]+' 마법':skillGroups[s.group])+'</small><b>'+s.name+'</b></span></button>';
   }).join('');
   document.querySelectorAll('[data-slot]').forEach(b=>b.onclick=()=>openCatalog(b.dataset.slot));
 }
@@ -21,18 +22,32 @@ $('#difficulty').onclick=()=>{
 $('#catalog').onclick=()=>openCatalog(choice);
 function openCatalog(group){
   popup('스킬 도감','<div class="skillTabs">'+
-    Object.entries(skillGroups).map(([id,name])=>'<button data-group="'+id+'">'+name+'</button>').join('')+
-    '</div><canvas id="demo" width="296" height="108" aria-label="스킬 시연"></canvas>'+
-    '<div id="skillGrid"></div><div id="skillInfo"></div>');
+    Object.entries(skillGroups).map(([id,name])=>'<button data-group="'+id+'">'+name+' <small>'+Engine.skills.filter(s=>s.group===id).length+'</small></button>').join('')+
+    '</div><div class="skillTabs" id="elements">'+
+    Object.entries(elements).map(([id,name])=>'<button data-element="'+id+'">'+name+'</button>').join('')+
+    '</div><div class="skillLayout"><div><div id="skillGrid"></div><div id="skillPages"></div></div>'+
+    '<div class="skillDetail"><canvas id="demo" width="296" height="108" aria-label="스킬 시연"></canvas>'+
+    '<div id="skillInfo"></div></div></div>');
   document.querySelectorAll('[data-group]').forEach(b=>b.onclick=()=>showGroup(b.dataset.group));
+  document.querySelectorAll('[data-element]').forEach(b=>b.onclick=()=>showGroup('magic',b.dataset.element));
   showGroup(group);
 }
-function showGroup(group){
+function showGroup(group,element=skillById[equipped[group]].element,pageIndex){
+  const items=Engine.skills.filter(s=>s.element===element);
+  const current=items.findIndex(s=>s.id===equipped[group]);
+  const page=pageIndex??Math.max(0,Math.floor(current/12));
+  const entries=items.slice(page*12,page*12+12);
   document.querySelectorAll('[data-group]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.group===group));
-  $('#skillGrid').innerHTML=Engine.skills.filter(s=>s.group===group).map(s=>
+  $('#elements').hidden=group!=='magic';
+  document.querySelectorAll('[data-element]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.element===element));
+  $('#skillGrid').innerHTML=entries.map(s=>
     '<button data-skill="'+s.id+'">'+skillIcon(s.id)+s.name+'</button>').join('');
+  $('#skillPages').hidden=items.length<=12;
+  $('#skillPages').innerHTML=Array.from({length:Math.ceil(items.length/12)},(_,i)=>
+    '<button data-index="'+i+'" aria-pressed="'+(i===page)+'">'+(12*i+1)+' – '+Math.min(items.length,12*i+12)+'</button>').join('');
+  document.querySelectorAll('#skillPages button').forEach(b=>b.onclick=()=>showGroup(group,element,Number(b.dataset.index)));
   document.querySelectorAll('[data-skill]').forEach(b=>b.onclick=()=>inspectSkill(b.dataset.skill));
-  inspectSkill(equipped[group]);
+  inspectSkill(entries.find(s=>s.id===equipped[group])?.id??entries[0].id);
 }
 function inspectSkill(id){
   preview=skillById[id];
@@ -56,7 +71,7 @@ function drawDemo(now){
   c.imageSmoothingEnabled=false;
   c.drawImage(sprites.canal,92,91,296,108,0,0,296,108);
   const t=((now-demoStart)%1800)/1000-.45;
-  const {group,id}=preview;
+  const {group,fx:id}=preview;
   const weapon=group==='magic'?choice:group;
   const aid=['banner','mend','aegis','haste','riposte'].includes(id);
   const close=group==='sword'||id==='sweep';
@@ -104,5 +119,3 @@ function updateCasts(idx){
   }
   if(!paused && battle.casts.some(c=>c.tick>lastIndex&&c.tick<=idx))tone(740,.25);
 }
-prepare();
-requestAnimationFrame(loop);

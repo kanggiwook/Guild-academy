@@ -81,9 +81,10 @@ test('0~4주차의 모든 장비와 전술에서 위치, 공격, 체력과 승�
   }
 });
 
-const group = key => Engine.skills.filter(s => s.group === key);
-test('무기별 6개와 공통 마법 6개는 고유한 기술로 등록된다', () => {
-  assert.equal(new Set(Engine.skills.map(s => s.id)).size, 24);
+const original = Engine.skills.filter(s => s.fx === s.id);
+const group = key => original.filter(s => s.group === key);
+test('v0.2 무기별 6개와 공통 마법 6개는 고유한 기술로 등록된다', () => {
+  assert.equal(new Set(original.map(s => s.id)).size, 24);
   for (const key of [...weapons, 'magic']) {
     assert.equal(group(key).length, 6);
     for (const skill of group(key)) {
@@ -183,4 +184,85 @@ test('같은 창술 훈련과 후위 엄호에서 공통 마법만 바꾸면 제
   assert.equal(lightning.success, true);
   assert.equal(lightning.frames.length, 221);
   assert.equal(lightning.frames.at(-1).find(u => u.id === 'herb').hp, 50);
+});
+
+test('문자열 적성만 기본값을 덮어쓰며 reduce의 인덱스는 무시한다', () => {
+  const stats = { sword: 0, spear: 0, bow: 0 };
+  for (const weapon of weapons) {
+    for (const [grade, gain] of [['S', 1.5], ['A', 1.3], ['B', 1], ['C', 0.8]]) {
+      assert.equal(Engine.train(stats, weapon, grade)[weapon], gain);
+    }
+    const base = Engine.train(stats, weapon);
+    for (const ignored of [0, 1, 'E', 'toString', ['S'], null]) {
+      assert.deepEqual(Engine.train(stats, weapon, ignored), base);
+    }
+    assert.deepEqual([weapon].reduce(Engine.train, stats), base);
+  }
+  assert.equal(Engine.train({ sword: 14 }, 'sword', 'B').sword, 14.5);
+});
+
+test('도감 순서, 속성, 이름, 시각 효과가 168개 기술과 일치한다', () => {
+  const elements = [...weapons, 'fire', 'ice', 'storm', 'earth', 'wind', 'light', 'shadow', 'nature'];
+  const skills = Engine.skills;
+  assert.deepEqual(skills.map(s => s.element),
+    elements.flatMap(key => Array(weapons.includes(key) ? 24 : 12).fill(key)));
+  for (const key of ['id', 'name', 'desc']) assert.equal(new Set(skills.map(s => s[key])).size, 168);
+  for (const element of elements) {
+    const page = skills.filter(s => s.element === element);
+    const old = original.filter(s => s.element === element);
+    assert.deepEqual(page.slice(0, old.length), old);
+    assert.equal(new Set(page.map(s => s.hue)).size, 1);
+    for (const s of page) {
+      assert.equal(s.group, weapons.includes(element) ? element : 'magic');
+      assert.match(s.id, /^[a-zA-Z]+$/);
+      assert.match(s.name, /[가-힣]/);
+      assert.match(s.hue, /^#[a-f0-9]{6}$/i);
+      assert.doesNotMatch(s.desc, /NaN|undefined/);
+      assert.ok(original.some(base => base.id === s.fx) && s.cd > 0);
+    }
+  }
+});
+
+test('신규 144개 기술이 각각 발동하고 피해와 후속 효과가 실제 전황을 바꾼다', () => {
+  const signatures = new Set();
+  for (const s of Engine.skills.filter(s => s.id !== s.fx)) {
+    const magic = s.group === 'magic';
+    const weapon = magic ? 'sword' : s.group;
+    const stats = Array(4).fill(weapon).reduce(Engine.train, Engine.initial());
+    const pair = magic ? ['cleave', s.id] : [s.id, 'chain'];
+    const control = magic ? ['cleave', null] : [null, 'chain'];
+    const trial = Engine.simulate(stats, weapon, 'guard', pair, 'hard');
+    const uses = trial.casts.filter(c => c.skill === s.id);
+    const events = trial.events.filter(e => e.skill === s.id);
+    assert.ok(uses.length && events.some(e => e.damage > 0), s.name);
+    let ready = 0;
+    for (const cast of uses) {
+      assert.ok(cast.tick >= ready);
+      assert.ok(events.some(e => e.tick === cast.tick && e.to === cast.to && e.from === cast.from));
+      ready = cast.tick + s.cd * 10;
+    }
+    const baseline = Engine.simulate(stats, weapon, 'guard', control, 'hard');
+    assert.notDeepEqual(trial.frames, baseline.frames, s.name);
+    // 같은 피해량이라도 강제 이동과 기절은 전장에 서로 다르게 나타난다.
+    signatures.add(JSON.stringify(events.map(e => {
+      const target = trial.frames[e.tick].find(u => u.id === e.to);
+      return [e.tick, e.from, e.to, e.damage, e.heal, target.status, target.x, target.y];
+    })));
+  }
+  assert.equal(signatures.size, 144);
+});
+
+test('속박과 지속 피해가 동시에 적용되고 예약된 회복은 생존 아군에게만 들어간다', () => {
+  const stats = { ...Engine.initial(), bow: 7.2 };
+  const { events, frames } = Engine.simulate(stats, 'bow', 'front', ['hunter', 'pyre']);
+  const burn = events.filter(e => e.skill === 'pyre');
+  assert.equal(burn[0].to, 'g1'); // 사거리 226 밖의 습격병보다 전사가 먼저 들어온다.
+  assert.equal(burn[1].tick, burn[0].tick + 10);
+  assert.equal(burn[1].damage, 6);
+  assert.equal(frames[burn[0].tick].find(u => u.id === 'g1').status, '속박');
+  assert.equal(burn[5].to, 'g3');
+  const regen = Engine.simulate(stats, 'sword', 'guard', ['duel', 'nectar'], 'hard');
+  const heals = regen.events.filter(e => e.skill === 'nectar' && e.heal);
+  assert.ok(heals.length);
+  for (const e of heals) assert.ok(regen.frames[e.tick - 1].find(u => u.id === e.to).hp > 0);
 });

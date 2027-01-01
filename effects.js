@@ -2,6 +2,9 @@
 // Draw entirely from elapsed time so that pausing or seeking preserves every spark.
 const Effects = (() => {
   const palettes = {
+    earth: ['#6b382a', '#b8682d', '#fbb34d', '#fff0a3'],
+    shadow: ['#311443', '#7624ab', '#d94cec', '#ffe3ff'],
+    light: ['#de7634', '#ffbe32', '#fff393', '#ffffff'],
     fire: ['#be1435', '#ff4a19', '#ffb125', '#fff5a2'],
     blood: ['#8f114a', '#f01947', '#ff6650', '#ffe4ad'],
     sun: ['#e65a23', '#ff9a24', '#ffe352', '#fffedd'],
@@ -18,6 +21,17 @@ const Effects = (() => {
     double:'leaf', rain:'leaf', snipe:'sun', venom:'leaf', snare:'sun', mark:'blood',
     mend:'holy', aegis:'storm', nova:'frost', chain:'storm', haste:'jade', drain:'soul'
   };
+  const elements = {
+    ice:'frost', wind:'jade', nature:'leaf'
+  };
+  const accents = {
+    moon:'frost', tide:'jade', vamp:'soul', verdict:'light', sentinel:'sun',
+    fissure:'earth', vortex:'storm', wheel:'fire', blitz:'light', scissor:'blood',
+    briar:'leaf', serpent:'leaf', anchor:'frost', stomp:'earth', vanguard:'light',
+    drill:'storm', fork:'jade', trident:'frost', harpoon:'soul', palisade:'earth', hook:'jade',
+    frostTip:'frost', resin:'fire', burst:'fire', smoke:'shadow', signal:'sun',
+    bounty:'light', windshot:'jade', corrode:'leaf', hunter:'soul', hawk:'sun'
+  };
   const { sin, cos, abs, round, PI } = Math;
   const tau = 2 * PI;
   const clamp = n => Math.min(1, Math.max(0, n));
@@ -27,7 +41,10 @@ const Effects = (() => {
   function draw(ctx, skill, from, to, age, targets = [to]) {
     if (age <= -.28 || age >= .8) return;
     const id = skill.fx || skill.id;
-    const colors = palettes[schemes[id]];
+    const enhanced = skill.id !== id && skill.element;
+    const element = skill.element;
+    const tint = enhanced && (accents[skill.id] || elements[element] || element);
+    const colors = palettes[tint] || palettes[schemes[id]];
     if (!colors) return;
     const {x} = to, y = to.y - 19, sx = from.x, sy = from.y - 19;
     const t = age, hit = Math.max(0,t), wind = clamp(1 + t/.28);
@@ -212,6 +229,163 @@ const Effects = (() => {
       }
     }
 
+    // A fixed seal per spell. No animation state is carried over between casts.
+    function sigil(seed) {
+      const sides=3+seed%5;
+      const step=tau/sides;
+      const r=22+13*(1-wind)+hit*22;
+      for(let i=0;i<sides;i++) {
+        const a=seed+t*3+step*i;
+        const X=x+r*cos(a), Y=y+r*sin(a)*.72;
+        if(t<.15) {
+          line(X,Y,x+r*cos(a+step),y+r*sin(a+step)*.72,1,1);
+          ring(x,y,r+4,.72,a,step*.73,1,2);
+        }
+        dot(X,Y,4,0);
+        dot(X,Y,2,3);
+      }
+    }
+    function magic(seed) {
+      if(t<.24) sigil(seed);
+      if(['meteor','fireball','boulder'].includes(skill.id) && t<.14) {
+        const meteor=skill.id!=='fireball';
+        const startX=meteor ? x+60 : sx, startY=meteor ? y-102 : sy;
+        const px=startX+(x-startX)*wind, py=startY+(y-startY)*wind;
+        const size=clamp(1-t/.14);
+        const a=Math.atan2(y-startY,x-startX);
+        ray(px,py,a,48*wind,15*size);
+        for(let k=0;k<4;k++) {
+          const r=(10-2*k)*size;
+          for(let j=-r;j<=r;j++) dot(px,py+j,2*Math.sqrt(Math.max(0,r*r-j*j)),k,1);
+        }
+      }
+      if(skill.id==='phoenix') {
+        for(const side of [-1,1]) {
+          for(let i=0;i<5;i++) {
+            const a=-PI/2+side*(.44+i*.16);
+            const r=38+7*sin(t*10);
+            ray(x+r*cos(a),y+r*sin(a)-12+i*4,a,31,swing(t,10));
+          }
+        }
+      }
+      const count=6+seed%5;
+      for(let i=0;i<count;i++) {
+        const u=(t+.085-.21*noise(seed+i))/.61;
+        if(u<=0 || u>=1) continue;
+        const a=seed+i*tau/count;
+        const size=sin(PI*u), reach=28+noise(i+seed+1)*17;
+        const r=10+ease(u)*reach*.73;
+        const X=x+r*cos(a), Y=y+.82*r*sin(a);
+        switch(element) {
+          case 'fire': {
+            const py=Y+11-31*u;
+            const px=X+3*sin(u*12+a);
+            ray(px,py-8*size,-PI/2+.36*sin(frame*.6+i),14*size,7*size);
+            dot(px,py+size,3*size,2,6*size);
+            dot(px,py-10*size,1,2);
+            break;
+          }
+          case 'ice':
+            for(let j=0;j<6;j++) {
+              const b=a+j*PI/3+u*1.6;
+              line(X,Y,X+cos(b)*5*size,Y+sin(b)*5*size,1,2);
+            }
+            dot(X,Y,3*size,3);
+            break;
+          case 'storm': {
+            const b=a+.18*sin(i+frame);
+            const px=x+(r+12)*cos(b), py=y+(r+12)*sin(b)*.82;
+            line(X,Y,px,py,3*size,1);
+            line(X,Y,px,py,1,3);
+            line(px,py,px+5*cos(a+1),py+5*sin(a+1),2*size,2);
+            dot(X,Y,4*size,3);
+            break;
+          }
+          case 'earth': {
+            const px=x+reach*cos(a)*ease(u);
+            const py=y+16-(18+22*noise(i))*4*u*(1-u)+9*sin(a);
+            dot(px,py,9*size,0,10*size);
+            dot(px,py-1,7*size,1);
+            dot(px-1,py-3,4*size,2,2);
+            line(x,y+17,px,y+17+9*sin(a),size,1);
+            break;
+          }
+          case 'wind':
+            if(i<4) blade(x,y+18-44*u,reach,.32,.24*sin(a),a+u*6,2.4,4*size);
+            break;
+          case 'light':
+            dot(X,Y,1,2,30*size);
+            star(X,Y,5*size);
+            break;
+          case 'shadow': {
+            const px=x+cos(a+u*3)*r, py=y+sin(a+u*3)*r*.7;
+            blade(px,py,7,1,a+u*5,0,3.95,6*size);
+            dot(px,py,2*size,2);
+            break;
+          }
+          case 'nature': {
+            const px=X+4*sin(u*6+a), py=Y-10*u;
+            const b=a+u*4;
+            ray(px+7*cos(b),py+7*sin(b),b,14,10*size);
+            dot(px+6,py-5,2*size,2);
+            break;
+          }
+        }
+      }
+    }
+    function weapon(seed) {
+      const count=2+seed%3;
+      const spin=seed%2?1:-1;
+      if(element==='sword') {
+        const crossing=['fang','scissor','shred','blitz'].includes(skill.id);
+        for(let i=0;i<count;i++) {
+          const dt=t-i*.09;
+          const a=seed+i*tau/count+dt*spin*5;
+          if(crossing) {
+            const b=i%2?-.85:.85;
+            ray(x+26*cos(b),y+26*sin(b),b,52,swing(dt,8));
+          } else {
+            blade(x,y,30+i*5,.8,seed,a,1.8,swing(dt,5));
+          }
+        }
+      } else if(element==='spear') {
+        if(skill.id==='hook' && t<.48) {
+          const X=sx+(x-sx)*wind, Y=sy+(y-sy)*wind;
+          const n=Math.max(1,round(Math.hypot(X-sx,Y-sy)/5));
+          for(let i=0;i<n;i++) {
+            const u=i/n;
+            ring(sx+(X-sx)*u,sy+(Y-sy)*u+sin(u*PI)*hit*30,2,1,0,tau,1,i%2+1);
+          }
+          blade(X,Y,11,1,angle,-1.2,4.3,5);
+        }
+        for(let i=0;i<count;i++) {
+          const off=(i-(count-1)*.5)*13;
+          const dt=t-.05*i;
+          if(dt<-.16 || dt>.42) continue;
+          const a=angle+spin*off*.016;
+          const r=46*ease((dt+.16)/.31)-13;
+          const X=x+r*cos(a)-off*sin(angle), Y=y+r*sin(a)+off*cos(angle);
+          ray(X,Y,a,31,swing(dt,7));
+          for(const s of [-1,1]) line(X,Y,X-8*cos(a+s*.61),Y-8*sin(a+s*.61),swing(dt,2),2);
+        }
+      } else {
+        for(let i=0;i<count;i++) arrow(x,y,t-i*.083,spin*(i%2?1:-1)*(19+i*5),i*2);
+        if(t<.27) {
+          for(let i=0;i<count+2;i++) {
+            const a=seed+i*tau/(count+2);
+            const r=18+(1-wind)*27+hit*33;
+            ray(x+r*cos(a),y+r*sin(a),a+PI,11,7);
+          }
+        }
+      }
+    }
+    function swing(dt,w=8) { return w*clamp(1+dt/.18)*clamp(1-dt/.36); }
+    if(enhanced) {
+      let seed=0;
+      for(const ch of skill.id) seed=(seed*31+ch.charCodeAt(0))%997;
+      if(skill.group==='magic') magic(seed);
+      else weapon(seed);
+    }
     if(t<0) {
       const r=8+20*(1-wind);
       for(let i=0;i<7;i++) {
@@ -220,7 +394,6 @@ const Effects = (() => {
       }
       star(sx+facing*13,sy,wind*7);
     }
-    const swing = (dt,w=8) => w*clamp(1+dt/.18)*clamp(1-dt/.36);
     switch(id) {
       case 'cleave':
         blade(x,y,41,.86,.12,-4.8+ease((t+.18)/.59)*4.15,3.3,swing(t,10));

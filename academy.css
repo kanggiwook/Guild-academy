@@ -1,0 +1,174 @@
+body:not([data-screen=campus]) {
+  background: #0a1025;
+}
+body:not([data-screen=campus])::before{
+  content:"";position:fixed;inset:0;background:url(assets/academy.png) center/cover;z-index:-2;
+}
+body:not([data-screen=campus])::after{
+  content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(90deg,#060a21c9 0%,#0a0d2770 32%,transparent 61%),linear-gradient(transparent 77%,#06092172)
+}
+body[data-screen=arrival]::after,body[data-screen=recruit]::after{background:#090f24cf;backdrop-filter:blur(6px)}
+body[data-screen=recruit]::after{background:linear-gradient(#0b1225cc,#090d1afc)}
+#titleScreen{min-height:100svh;display:flex;align-items:center;padding:48px 0;isolation:isolate;overflow:hidden;position:relative}
+.titleMenu{width:clamp(400px,40vw,700px);margin-left:5%;display:flex;align-items:center;flex-direction:column;text-align:center;filter:drop-shadow(0 4px 13px #0009)}
+.titleMenu h1{font-size:clamp(52px,5.15vw,90px);color:#ffedc3;letter-spacing:-.08em;text-shadow:0 3px #85522a,0 5px #24172e,0 8px 24px #0d071b;margin:9px 0 13px;white-space:nowrap}
+.subtitle{font:bold clamp(13px,1.28vw,21px) Georgia,serif;letter-spacing:.4em;text-indent:.4em;color:#ffda88}
+.ornament,.crest,.seal{display:flex;align-items:center;justify-content:center;color:#ffd995}
+.ornament{gap:15px;margin:20px 0 34px;font-size:12px;width:76%}
+.ornament:before,.ornament:after{content:"";height:1px;flex:1;background:linear-gradient(90deg,transparent,#e5ac66)}
+.ornament:after{transform:scaleX(-1)}
+.crest svg{width:clamp(60px,5vw,100px);height:auto}
+.crest:before,.crest:after{content:"";background:linear-gradient(170deg,#ffefb6,#d78836);clip-path:polygon(0 0,98% 26%,98% 46%,25% 26%,40% 46%,98% 56%,98% 72%,48% 60%,67% 84%,98% 83%,100% 100%,59% 91%,33% 54%,21% 51%);width:65px;height:40px}
+.crest:after{transform:scaleX(-1)}
+.titleMenu button{height:55px;width:min(70%,305px);margin:6px 0;border:1px solid #ffe3a5aa;border-radius:5px;background:#10192cf0;color:#ffecc2;box-shadow:inset 0 0 0 3px #111529, inset 0 0 0 4px #d4ae663d,0 3px 12px #02051e9c;gap:14px;font-size:18px;letter-spacing:.06em}
+.titleMenu button:hover:not(:disabled){background:#303a59;transform:translateY(-2px)}
+.titleMenu #continue,.titleMenu #continue[hidden]+#start{background:linear-gradient(#ffeab3,#e7a754);color:#33221c;border-color:#fff4ce;box-shadow:inset 0 0 0 3px #f0be75,inset 0 0 0 4px #955923ab,0 4px 14px #11091e8c;font-weight:800}
+.titleMenu button:hover{filter:brightness(1.12)}
+.version{position:absolute;bottom:4%;left:4%;color:#c4cbe0;font:14px Georgia;letter-spacing:.1em}
+.fireflies{position:absolute;inset:0;pointer-events:none;z-index:-1}
+.fireflies i{position:absolute;width:3px;height:3px;background:#ffe398;box-shadow:0 0 6px #ffbd47,0 0 12px #ff761d;animation:floatUp 9s infinite ease-in-out;opacity:0}
+@keyframes floatUp{0%{transform:translate(0,8px)}42%{opacity:.9}100%{transform:translate(16px,-80px);opacity:0}}
+#arrival{min-height:100svh;display:grid;place-items:center;padding:24px 0}
+#arrival article{width:min(92%,510px);padding:30px clamp(22px,4vw,50px) 22px;border:1px solid #cb9d58;outline:1px solid #b99a5d70;outline-offset:-8px;background:linear-gradient(150deg,#222a40fa,#101828fb);box-shadow:0 22px 90px #01071c99;color:#e0e1ea;line-height:1.9}
+.seal svg{width:47px;height:auto}
+#arrival small{display:block;text-align:center;letter-spacing:2px;color:#efcd91;margin:9px 0 22px}
+#arrival h1{font-size:26px;color:#ffefc3}
+#arrival p{margin-top:15px}
+#arrival b,.signed{color:var(--gold)}
+.signed{text-align:right;margin:12px 0 22px;font-family:serif}
+.nameField,select,input[type=search]{border:1px solid #44526a;background:#0d1524;border-radius:7px;color:#dce3ef;font:inherit;padding:9px 14px}
+.nameField{display:flex;justify-content:space-between;margin:7px 0 18px;color:var(--muted)}
+.nameField:focus-within{border-color:var(--gold)}
+.nameField input{width:70%;font:inherit;color:white;outline:none;background:none;border:none}
+#found,#arrival .backTitle,#admit{width:100%;flex:none}
+#found span{display:flex}
+#arrival .backTitle{margin-top:12px;font-size:13px;color:#bec9df}
+.recruitHead,.classBar,.pager,.selection,.fundInfo,.pref{display:flex;align-items:center;justify-content:space-between}
+.recruitHead{height:70px;border-bottom:1px solid #ffffff20}
+.recruitHead .schoolName{font:bold 19px "Noto Serif CJK KR",serif;color:#ffe4a3}
+.recruitHead button,.pager button{padding:7px 11px;color:#ccd6ea;border-color:#ffffff30;background:#0f182999}
+.recruitment{display:grid;grid-template-columns:minmax(0,1fr) 305px;gap:28px;padding:30px 0}
+.applicants small,.shortlist strong,#funds b{color:var(--gold)}
+.applicants h1{margin-top:5px}
+select{font-size:14px;cursor:pointer}
+.candidatesIntro{font-size:14px;color:#c0c9dc;margin:18px 0 13px}
+#candidates{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.candidate{display:block;position:relative;text-align:center;overflow:hidden;background:#171e30;border-color:#3a455c;border-radius:10px;padding-bottom:14px}
+.candidate[aria-pressed=true]{background:#262434}
+.candidate:hover:not(:disabled){background:#232e42;border-color:#a9bad6}
+.studentArt{height:114px;background:radial-gradient(ellipse at bottom,var(--tone),transparent 90%),linear-gradient(#1b243d,#172236);display:grid;place-items:center;position:relative}
+.studentArt:after{content:"";position:absolute;bottom:10px;background:#070f254d;width:78px;height:12px;border-radius:50%}
+.studentArt i{position:relative;z-index:1;height:96px;width:160px;background-image:url(assets/students.png);background-size:800% 14400%;image-rendering:pixelated}
+.candidate mark{position:absolute;top:9px;right:9px;color:#ffda86;background:#111626c9;padding:3px 7px;font-size:12px;border-radius:5px;z-index:2}
+.candidate[aria-pressed=true] mark{background:#f7cb7a;color:#211815}
+.candidate[aria-pressed=true] mark:before{content:'✓ '}
+.candidate .identity{display:block;font-size:18px;margin:8px 0 0}
+.candidate small{display:block;font-size:12px;color:#b1bdd4}
+.measure{display:flex;justify-content:center;gap:10px;margin-top:12px;padding:0 6px}
+.measure span{display:flex;align-items:center;flex-direction:column;font-size:12px;color:#afbad2;gap:2px;flex:1}
+.measure em{font:700 15px/1.5 sans-serif;color:#fff}
+.measure i{font:600 11px/1.6 sans-serif;color:#c1cee9;border-radius:3px;background:#2b354c;padding:0 4px;margin-left:4px}
+.measure .rS{color:#ffdb78;background:#4a3622}.measure .rA{color:#d3b1ff;background:#383159}
+.pager{justify-content:center;gap:19px;margin:20px 0;font-size:14px;color:#b7c2d9}
+.pager button{width:34px;height:34px;font-size:23px}
+.shortlist{align-self:start;position:sticky;top:22px;padding:22px;display:flex;flex-direction:column;gap:20px}
+#funds{border-top:1px solid #ffffff1c;border-bottom:1px solid #ffffff1c;padding:14px 0;font-size:14px}
+#funds b{font-size:20px}
+#chosen{display:grid;gap:10px}
+.selection{padding:9px 10px;gap:10px;background:#101729;border-radius:8px;border:1px solid #3b4662;text-align:left;min-height:68px}
+.selection.empty{border-style:dashed;color:#9caac2;font-size:13px;justify-content:center}
+.selection span{flex:1}
+.selection small{display:block;font-size:12px}
+.face{display:block;width:46px;aspect-ratio:1;flex:none;background-color:#313e55;background-image:url(assets/faces.png);background-size:800% 600%;image-rendering:pixelated;border-radius:6px}
+#advice{font-size:14px;color:#bbc9de;min-height:64px}
+.schoolName{overflow-wrap:anywhere;text-align:center}
+.classBar{gap:25px;padding-top:18px}
+.classBar b{display:block;font-size:17px}
+.classBar .schoolName{font-size:12px;color:var(--gold)}
+#classList{display:flex;gap:10px;flex:1}
+#classList button{display:flex;background-color:#182038;border-color:var(--border);padding:6px 14px 6px 8px;gap:10px;text-align:left}
+#classList button[aria-pressed=true]{border-color:var(--gold)}
+#classList small{display:block;font-size:11px;color:#b9c1d8}
+.classBar .face{width:38px}
+#progress{color:var(--gold);font-size:14px}
+main.wrap{padding-top:16px}
+.avatar .face{width:100%;background-color:transparent}
+.pref{gap:12px;padding:16px 0;border-top:1px solid var(--border)}
+.pref input[type=checkbox]{width:20px;height:20px}
+.pref input[type=range]{width:45%}
+#content #menuReturn{width:100%;margin-top:15px}
+#content .selection{width:100%;margin:8px 0}
+#content .selection span{font-size:14px}
+#content .selection b{font-size:13px}
+#storageWarning{color:#ffcb91;text-align:center;font-size:13px}
+@media(max-width:1090px){
+ .recruitment{gap:16px;grid-template-columns:minmax(0,1fr) 257px}
+ #candidates{gap:9px}.shortlist{padding:14px}.studentArt i{height:84px;width:140px}
+ .measure{gap:2px}
+ .measure i{margin-left:1px}
+}
+@media(max-width:930px){
+ .recruitment{display:block;padding-top:15px}.shortlist{position:static;gap:12px}#advice{min-height:0}
+ #chosen{grid-template-columns:repeat(3,minmax(0,1fr))}.selection{padding:5px;gap:5px}.selection .face{width:34px}
+ .classBar{flex-wrap:wrap;gap:12px}.classBar>div:first-child b{display:none}
+ #classList{order:3;flex-basis:100%;gap:6px}#classList button{flex:1;padding:5px;font-size:13px;gap:5px}.classBar .face{width:32px}
+ .classBar .schoolName{font-size:14px}
+}
+@media(max-width:700px){
+ body:not([data-screen=campus])::before{background-position:75% center}
+ body[data-screen=title]::after{background:linear-gradient(0deg,#05091aea,#05091a80 39%,#06062255 58%,transparent)}
+ #titleScreen{justify-content:center;align-items:end;padding:45px 0 64px}
+ .titleMenu{width:100%;margin:0}
+ .titleMenu h1{font-size:clamp(36px,11vw,55px);margin:5px 0 9px}
+ .titleMenu button{height:48px;font-size:16px}
+ .crest svg{width:40px}.crest:before,.crest:after{width:42px;height:26px}
+ .ornament{margin:9px 0 13px}
+ #candidates{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .recruitHead .schoolName{font-size:15px}
+ .recruitHead{height:60px}.recruitHead button{font-size:13px;padding:6px}
+ .recruitment{padding-bottom:168px}
+ .shortlist{position:fixed;top:auto;bottom:0;left:0;right:0;z-index:4;border-radius:10px 10px 0 0;display:grid;grid-template-columns:1fr auto;gap:6px 12px;padding:10px 14px}
+ .shortlist h2,.shortlist #headcount,#funds b{font-size:13px}
+ #funds{grid-row:2;grid-column:1;padding:0;border:none;font-size:12px}.shortlist #admit{font-size:14px;grid-column:2;grid-row:1/3;padding:0 12px;min-height:38px}
+ .shortlist #advice{font-size:12px;grid-column:span 2}
+ #chosen{display:flex;grid-row:3;grid-column:span 2;gap:6px}
+ #chosen .selection{min-height:auto;justify-content:center;font-size:12px;padding:3px 6px}
+ #chosen .empty,#chosen .face,#chosen small{display:none}.selection svg{width:14px}
+ .studentArt{height:91px}.candidate .identity{margin-top:4px;font-size:16px}.candidate{padding-bottom:9px}.measure{margin-top:6px}
+ .candidatesIntro,.applicants select{font-size:12px}
+ .tools{gap:5px}.tools button{width:30px;height:32px}
+ .classBar .face{width:27px}.classBar{padding-top:10px}
+}
+@media(prefers-reduced-motion:reduce){.fireflies{display:none}}
+
+/* The current page and the demonstration stay visible together. */
+dialog.skills{width:min(95%,866px);max-height:96dvh}
+.skillTabs small{font-size:12px;color:var(--muted)}
+#elements button{padding:5px;font-size:13px}
+.skillLayout{display:grid;grid-template-columns:1.15fr 1fr;gap:20px}
+#skillGrid{grid-template-columns:repeat(4,minmax(0,1fr));margin:0}
+#skillGrid button{line-height:1.2;font-size:13px;min-height:87px;overflow-wrap:anywhere}
+#skillPages{display:flex;justify-content:center;gap:8px;margin-top:12px}
+#skillPages button{min-height:31px;color:var(--muted);font-size:13px;padding:3px 15px}
+#skillPages [aria-pressed=true]{border-color:var(--border);background:#101624;color:var(--gold)}
+.skillDetail,#skillInfo{display:flex;flex-direction:column}
+#skillInfo{margin-top:14px;flex:1}
+#skillInfo small{font-size:13px}
+#content #skillInfo .primary{flex:none;margin-top:auto;font-size:15px}
+#content #skillInfo p{margin:8px 0 14px}
+@media(max-width:760px){
+ dialog.skills{padding:12px;width:min(96%,460px)}
+ .skills #content{margin-top:10px}
+ .skillLayout{display:block}
+ .skillTabs{gap:4px;margin-bottom:8px}
+ .skillTabs button{padding:4px 0;min-height:32px;gap:3px;font-size:12px}
+ .skillTabs small{font-size:10px}
+ #elements button{font-size:12px;padding:2px}
+ #skillGrid{gap:5px}
+ #skillGrid button{min-height:64px;font-size:11px;padding:4px 0;gap:4px}
+ #skillGrid .skillArt{width:32px}
+ #skillPages{margin-top:6px}
+ #demo{width:min(100%,296px);margin:10px auto 0}
+ #skillInfo{margin-top:7px}
+ #content #skillInfo p{font-size:13px;margin:4px 0 9px}
+}
