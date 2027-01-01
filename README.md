@@ -2,7 +2,46 @@
 
 길드의 교관 출신인 원장이 모험가를 키우는 아카데미 운영 게임. 학생은 베테랑과 던전에 들어가고, 졸업한 뒤에도 세계의 변화에 따라 모험을 이어 간다. 원장은 옛 제자의 발자취를 기록에서 다시 만난다.
 
-## v0.8.0 · 넓어진 전장과 기동 전술
+## v0.9.0 · Godot 4.7.2
+
+[Godot 프로젝트](godot/project.godot)를 가져와 F5를 누른다. 별도 플러그인 없이 GDScript로 아카데미 운영과 자동 전투가 실행된다. 저장소 루트의 `index.html`은 이전 웹판이다. 두 판의 저장 데이터는 호환되지 않는다.
+
+### 첫 원정
+
+1. **새 게임**에서 지원자 72명 중 세 명을 예산 300 G 안에서 선발한다. **입학식 진행**을 누른다.
+2. **원장실**에서 학생별 출전 무기와 전술을 정한다. 매주 수업을 직접 수정하거나 남은 학년의 시간표를 자동으로 채운다. 무기 적성은 같은 무기를 두 번 훈련하면 단서가 나오고, 다섯 번 훈련하면 등급이 확정된다. 스킬은 무기 2개와 마법 1개를 장착한다.
+3. **길드 의뢰**에서 의뢰와 학생 1~3명을 고른다. 첫 주는 1등급을 권장한다. 베테랑 한 명이 동행한다. **파티 출발 → 전투 진입**을 누르면 탐색과 전투가 자동으로 진행된다.
+4. **미니맵 아래 무리 번호**를 누르면 해당 무리의 순찰을 따라간다. 벽과 수풀은 발견에 영향을 준다. 아군을 발견한 무리가 가까운 무리에 지원을 요청할 수 있다. 추적이 끊기면 원래 구역으로 돌아간다. 먼 무리는 계속 자기 구역을 순찰한다.
+5. 전장 드래그·WASD·미니맵으로 이동하고, 휠이나 ±로 확대한다. F는 파티 추적, 스페이스는 일시 정지다. 결과 화면에서 같은 전투를 다시 볼 수 있다.
+6. 방을 돌파하고 보물 또는 야영 등 경로를 선택한다. 우두머리 방까지 마치면 의뢰비와 전리품을 받는다. 학생 전원이 전투 불능이 되면 철수한다. 원정 한 번에 한 주가 지나고 남은 학생은 수업을 받는다. 중간 저장은 방 단위로 복원한다.
+7. 13·26·39·52주에 학생 3명이 분기 실습을 치른다. 졸업 성적 상위 두 명은 투자 길드의 계약 우선권을 적용받는다. 누적 네 명을 공급해 독립하면 교관이나 소속 모험가를 영입할 수 있다. **세계 · 졸업생**에서 계약과 활동 이력을 확인한다.
+
+### 빌드와 검증
+
+Godot 4.7.2와 같은 버전의 내보내기 템플릿을 사용한다. 실행 파일은 Git에 올리지 않는다. 아래 명령은 저장소 루트 기준이다.
+
+```sh
+godot --headless --path godot --import
+godot --headless --path godot --script tests/school_test.gd
+godot --headless --path godot --script tests/battle_test.gd -- --balance
+godot --headless --path godot --script tests/campaign_test.gd
+mkdir -p godot/build/web
+godot --headless --path godot --export-release Windows build/GuildAcademy.exe
+godot --headless --path godot --export-release Linux build/GuildAcademy.x86_64
+godot --headless --path godot --export-release Web build/web/index.html
+node tools/pack-godot-web.cjs godot/build/web godot/build/GuildAcademy.html
+```
+
+- [학교](godot/school.gd)에서 연간 훈련·주간 사건·의뢰·졸업을, [전투](godot/battle.gd)에서 0.1초 단위 전술 판단을 처리한다. [전장](godot/field.gd)은 계산한 결과를 재생한다.
+- 지역별 바닥과 물길은 고정이다. 2,400×1,600 전장에서 장애물, 진흙, 수풀, 몬스터 종류·배치와 순찰은 시드에 따라 바뀐다. 4개 지역에 지형 조각 216종을 사용한다.
+- 외형 144종을 무작위로 배정하며 무기 8종을 바꿔 착용한다. 무기별 대표 모션과 검술의 찌르기·내려찍기·횡베기·회전 동작을 사용한다. 기술 230개가 각각 별개의 애니메이션을 갖는 버전은 아니다.
+- 이 판의 분기 실습 목표는 학생 파티의 전 무리 토벌이다. 구판의 약초사 보호 효과는 파티에서 가장 위급한 대원에게 적용한다. 웹판의 일부 세부 화면과 운영 규칙은 달라졌다.
+- 내보내기 도구를 실행하지 않아도 프로젝트에 필요한 에셋이 포함되어 있다. 데이터 갱신은 `node tools/export-skills.cjs`, 캐릭터는 `node tools/export-actors.cjs`(Playwright와 Chromium), 전장은 `node tools/export-terrain.cjs`(@napi-rs/canvas)를 쓴다.
+- [Godot 라이선스](godot/Godot-License.txt) · [엔진 구성 요소](godot/Godot-Copyright.txt) · [한국어 글꼴 라이선스](godot/art/OFL.txt)
+
+---
+
+## 이전 웹판 v0.8.0 · 넓어진 전장과 기동 전술
 
 저장소의 [index.html](index.html)을 브라우저에서 연다. 로컬 파일 실행이 제한된 환경에서는 저장소 루트에서 `python3 -m http.server 3000 --bind 127.0.0.1`을 실행하고 [게임](http://127.0.0.1:3000/)에 접속한다.
 

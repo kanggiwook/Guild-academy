@@ -1,0 +1,367 @@
+extends RefCounted
+
+const WEAPONS = {"sword":"검", "spear":"창", "bow":"활", "dagger":"단검", "axe":"도끼", "hammer":"망치", "shield":"방패", "staff":"지팡이"}
+const MAGIC = {"fire":"화염", "storm":"번개", "ice":"냉기", "wind":"바람", "nature":"자연", "shadow":"암흑", "earth":"대지", "light":"빛"}
+const AREAS = {"canal":"물안개 수로", "ruins":"별빛 유적", "pass":"서리 고개", "citadel":"황혼 성채"}
+const COURSES = {"body":"체력 단련", "drill":"전술 훈련", "control":"마력 제어", "spirit":"정령 교감", "faith":"신앙 수련", "trial":"교차 실습", "rest":"휴식"}
+const STATS = ["근력","민첩","지구력","회복력","정밀","균형","방어","기동","판단","집중","협동","의지","마력량","제어","감응","신앙"]
+const FAMILIES = ["신체","기술","정신","마력"]
+const LESSONS = {"sword":[5,4], "spear":[4,7], "bow":[9,4], "axe":[0,5], "dagger":[1,7], "hammer":[0,2], "shield":[6,11], "staff":[13,14], "body":[0,1,2,3], "drill":[8,10,6,7], "control":[12,13,9], "spirit":[14,12,4], "faith":[15,11,3]}
+const TACTICS = {"adaptive":"균형", "flank":"측면 돌파", "kite":"거리 유지", "hold":"전열 수비"}
+const PATHS = {"royal":"왕립 길드", "north":"북부 길드", "east":"동부 탐사단", "teacher":"아카데미 교관", "hero":"소속 모험가"}
+const JOBS = [["밀수단의 숨은 부두","수문 아래의 울음","무너진 둑길"],["빛바랜 석판","묻힌 제단","발굴대의 실종"],["봉화대 탈환","눈보라 속 발자국","빙벽의 동굴"],["방벽 재건","황혼의 초소","고성의 지하실"]]
+const VETS = [["에르만","shield",139,"hold"],["리엔","bow",140,"kite"],["이리스","staff",141,"adaptive"],["표르","axe",142,"flank"]]
+const SAVE_PATH = "user://guild_09.save"
+
+var g = {}
+var skills = {}
+var names = {}
+var incidents = {}
+var rng = RandomNumberGenerator.new()
+var notes = []
+
+func _init():
+	incidents = JSON.parse_string(FileAccess.get_file_as_string("res://events.json"))
+	names = JSON.parse_string(FileAccess.get_file_as_string("res://names.json"))
+	for skill in JSON.parse_string(FileAccess.get_file_as_string("res://skills.json")):
+		skills[skill.id] = skill
+
+func save_game(path=SAVE_PATH):
+	var file = FileAccess.open(path+".tmp", FileAccess.WRITE)
+	if not file: return false
+	file.store_var(g)
+	file.close()
+	return DirAccess.rename_absolute(path+".tmp",path) == OK
+
+func resume(path=SAVE_PATH):
+	var file = FileAccess.open(path, FileAccess.READ)
+	if not file: return false
+	var data = file.get_var()
+	if not data is Dictionary or data.get("version") != 9: return false
+	g = data
+	return true
+
+func shuffle_copy(list):
+	var values = list.duplicate()
+	for i in range(values.size()-1,0,-1):
+		var j = rng.randi_range(0,i)
+		var swap = values[j]
+		values[j] = values[i]
+		values[i] = swap
+	return values
+
+func new_game(seed_value):
+	g = {"version":9,"seed":seed_value,"year":1,"week":1,"gold":300,"renown":0,"quota":0,"group":[],"roster":[],"alumni":[],"world":[1,2,2,3],"trade":[50,50,50,50],"trust":[50,50,50,50],"pending":{},"used":[],"log":[],"build":[0,0,0],"event":{},"trip":{},"selected":[],"attempt":0,"offers":[],"paths":[]}
+	intake()
+
+func intake():
+	rng.seed = g.seed + g.year * 91
+	g.group = []
+	g.selected = []
+	g.roster = []
+	g.week = 1
+	g.paths = []
+	var faces = shuffle_copy(range(138))
+	var origins = shuffle_copy(names.origins)
+	var pool = [shuffle_copy(names.maleNames),shuffle_copy(names.femaleNames)]
+	for i in 72:
+		var weapons = shuffle_copy(WEAPONS.keys())
+		var rates = shuffle_copy(["S","A","B","C","S","A","B","C"])
+		var top = 9 if i%9 == 0 else rng.randi_range(9,14)
+		var p = {"id":"s%d_%d"%[g.year,i],"name":pool[faces[i]%2].pop_back(),"face":faces[i],"origin":origins[i].replace("딸","견습생"),"cost":70+10*(top-9),"talent":FAMILIES[rng.randi_range(0,3)],"stats":{},"weapon":weapons[0],"levels":{},"seen":{},"apt":{},"known":[],"slots":{},"xp":{},"focus":"","mana":0.0,"merit":0,"mood":70,"fatigue":5,"injury":0,"plan":[],"tactic":"adaptive","record":[],"veteran":false}
+		for a in STATS: p.stats[a] = rng.randi_range(5,14)
+		for j in 8:
+			var w = weapons[j]
+			p.levels[w] = float(top if j==0 else rng.randi_range(2,8))
+			p.apt[w] = rates[j]
+			p.seen[w] = 0
+		for s in skills.values():
+			if s.basic and s.group == p.weapon: learn(p,s)
+		schedule(p,"balanced")
+		g.roster.append(p)
+
+func budget():
+	var left = mini(300,g.gold)
+	for i in g.selected: left -= g.roster[i].cost
+	return left
+
+func enroll():
+	if g.selected.size()!=3 or g.group: return false
+	for i in g.selected:
+		if i<0 or i>=g.roster.size() or g.selected.count(i)!=1: return false
+	if budget()<0: return false
+	for i in g.selected:
+		g.group.append(g.roster[i])
+		g.gold -= g.roster[i].cost
+	g.roster = []
+	g.selected = []
+	g.gold += 100
+	log_entry("제%d기 입학식  ·  길드 운영 지원금 100 G"%g.year)
+	offers()
+	return true
+
+func log_entry(msg):
+	g.log.push_front("%d기 %02d주   %s"%[g.year,mini(g.week,52),msg])
+	if g.log.size()>120: g.log.pop_back()
+
+func schedule(p,kind):
+	var w = p.weapon
+	var pattern = {"balanced":[w,"body",w,"rest",w,"drill","control","rest",w,w,"drill","rest"],"focus":[w,w,w,"rest"],"magic":["control","spirit","faith","rest"],"scout":["trial",w,"trial","rest"]}[kind]
+	p.plan.resize(52)
+	for i in range(g.week-1,52):
+		p.plan[i] = pattern[(i-g.week+1)%pattern.size()]
+
+func learn(p,s):
+	p.known.append(s.id)
+	p.xp.erase(s.id)
+	if p.focus==s.id: p.focus=""
+	if not p.slots.has(s.group): p.slots[s.group]=[]
+	if p.slots[s.group].size() < (1 if s.group=="magic" else 2):
+		p.slots[s.group].append(s.id)
+
+func study(p,course,field=false):
+	if p.injury>0:
+		p.injury-=1
+		course="rest"
+	if course=="rest":
+		p.mood = mini(100,p.mood+2)
+		p.fatigue = maxi(0,p.fatigue-42-g.build[1]*6)
+		return
+	var factor = 0.55 if p.fatigue>=80 else 1.0
+	var teachers = g.alumni.filter(func(a): return a.path=="teacher").size()
+	factor *= clampf(0.85+p.mood/400.0,0.85,1.1)
+	factor *= 1.0+minf(0.2,teachers*0.04)
+	if course=="trial":
+		var candidates = shuffle_copy(WEAPONS.keys())
+		candidates.sort_custom(func(a,b): return p.seen[a]<p.seen[b])
+		course = candidates.front()
+	p.fatigue = mini(100,p.fatigue+(18 if field else 12)-g.build[1])
+	if course in WEAPONS:
+		p.seen[course] += 1
+		var speed = {"S":1.5,"A":1.25,"B":1.0,"C":0.8}[p.apt[course]]
+		p.levels[course] = snappedf(p.levels[course]+speed*factor*(1.6 if field else 1.15),0.1)
+		if p.seen[course]==5: notes.append("%s  ·  %s 적성 %s 확인"%[p.name,WEAPONS[course],p.apt[course]])
+	if course in ["control","spirit","faith"] or field:
+		p.mana = snappedf(p.mana+(0.3 if field else 0.8)*factor,0.1)
+	var attrs = LESSONS[course]
+	var key = STATS[attrs[rng.randi_range(0,attrs.size()-1)]]
+	if rng.randf()<factor*(0.7+g.build[0]*0.1):
+		p.stats[key]=mini(20,p.stats[key]+1)
+	var learned = []
+	for s in skills.values():
+		if s.id in p.known: continue
+		var magic = s.group=="magic"
+		var match_course = s.get("school",s.group)==course
+		if not match_course and not (field and s.field): continue
+		var power = p.mana if magic else p.levels[s.group]
+		var gain = 8 + int(p.stats[s.attr]>=s.bonusAt)*3 + int(p.talent==s.family)*2 + g.build[2]*2 + rng.randi_range(0,3)
+		var xp = p.xp.get(s.id,0)+roundi(gain*factor*(1.35 if field else 1.0)*(1.8 if p.focus==s.id else 1.0))
+		if xp>=s.need and power>=s.level:
+			learn(p,s)
+			learned.append(s.name)
+		else: p.xp[s.id]=mini(xp,int(s.need)-1)
+	if learned:
+		var entry = "%d주  ·  %s 습득"%[g.week,", ".join(learned)]
+		p.record.push_front(entry)
+		notes.append(p.name+"   "+entry)
+	if p.fatigue>=90 and rng.randf()<0.25:
+		p.injury=1
+		notes.append(p.name+"  ·  과로로 다음 주 휴식")
+
+func offers():
+	rng.seed = g.seed+g.year*277+g.week*717
+	g.offers=[]
+	var regions = shuffle_copy(range(4))
+	for i in 3:
+		var r = regions[i]
+		var v = VETS[rng.randi_range(0,3)]
+		var mentor = {}
+		for a in g.alumni:
+			if a.path=="hero" and i==0:
+				mentor = a.p
+				break
+		var rooms = [["전투"]]
+		for j in rng.randi_range(1,3):
+			rooms.append(shuffle_copy(["야영","보물","전투"]).slice(0,2))
+		rooms.append(["우두머리"])
+		g.offers.append({"area":AREAS.keys()[r],"name":JOBS[r][rng.randi_range(0,2)],"rank":i+1,"pay":(i+1)*40+g.world[r]*4+roundi((g.trade[r]+g.trust[r]-100)*0.22)+rng.randi_range(1,20),"v":v,"mentor":mentor,"rooms":rooms,"seed":rng.randi()})
+
+func advance(field_ids=[],win=true):
+	if g.trip or g.event or not g.group or g.week>52: return
+	if g.week%13==0 and field_ids.size()!=3: return
+	notes=[]
+	rng.seed = g.seed+g.year*1327+g.week*511
+	for p in g.group:
+		if p.id in field_ids:
+			study(p,p.weapon,true)
+			if not win: p.fatigue=mini(100,p.fatigue+10)
+		else: study(p,p.plan[g.week-1])
+	for i in 4:
+		g.world[i] = clampi(g.world[i]+rng.randi_range(-1,1),1,5)
+	if g.week%4==0:
+		for a in g.alumni:
+			var r = rng.randi_range(0,3)
+			var task = ["보급대 호위","유물 발굴","봉화 복구","성문 방어"][r]
+			if a.path=="teacher": task="훈련 교본 집필"
+			if a.until>0 and a.until <= (g.year-1)*52+g.week:
+				a.path="free"
+				a.until=0
+				task="길드 계약 만료"
+			a.history.push_front("%d기 %d주   %s"%[g.year,g.week,task])
+			if a.path=="hero": g.gold+=8
+			if a.path!="teacher" and rng.randf()<0.3: g.world[r]=maxi(1,g.world[r]-1)
+	if g.week%13==0: g.gold+=50
+	if g.week%13==5:
+		var season = int(g.week/13.0)
+		g.event=incidents.campus[season*3+rng.randi_range(0,2)].duplicate(true)
+	elif g.pending and g.week<51:
+		g.event=g.pending
+		g.pending={}
+	elif g.week%3==0 and g.week<51:
+		var deck = incidents.realm.filter(func(e): return e.id not in g.used)
+		if not deck:
+			g.used=[]
+			deck=incidents.realm
+		var weighted=[]
+		for e in deck:
+			var i=AREAS.keys().find(e.region)
+			weighted.append(e)
+			if (e.trigger=="danger" and g.world[i]>=4) or (e.trigger=="trade" and g.trade[i]<45) or (e.trigger=="trust" and g.trust[i]<45):
+				weighted.append(e)
+		g.event=weighted[rng.randi_range(0,weighted.size()-1)].duplicate(true)
+		g.used.append(g.event.id)
+	for msg in notes: log_entry(msg)
+	g.week+=1
+	if g.week==53:
+		for p in g.group:
+			p.merit+=roundi(p.levels.values().max()*3+p.mana)
+		g.group.sort_custom(func(a,b): return a.merit>b.merit)
+	g.attempt=0
+	offers()
+
+func resolve_event(choice):
+	if not g.event: return
+	var e=g.event
+	var r=AREAS.keys().find(e.get("region",""))
+	var action={"result":"추가 조치 없이 경과를 살피기로 했다.","danger":5}
+	if choice in [0,1]: action=e.choices[choice]
+	if g.gold+action.get("gold",0)<0: return
+	g.gold+=int(action.get("gold",0))
+	g.renown=maxi(0,g.renown+int(action.get("renown",0)))
+	if r>=0:
+		g.world[r]=clampi(g.world[r]+signi(int(action.get("danger",0))),1,5)
+		g.trade[r]=clampi(g.trade[r]+int(action.get("trade",0)),0,100)
+		g.trust[r]=clampi(g.trust[r]+int(action.get("trust",0)),0,100)
+	if action.has("follow"):
+		g.pending=action.follow.duplicate(true)
+		g.pending.region=e.region
+	for p in g.group:
+		p.mood=clampi(p.mood+int(action.get("mood",0)),0,100)
+		p.fatigue=clampi(p.fatigue+int(action.get("fatigue",0)),0,100)
+		p.mana=maxf(0,p.mana+action.get("mana",0))
+		p.stats["근력"]=clampi(p.stats["근력"]+int(action.get("strength",0)),1,20)
+	log_entry(e.title+"  ·  "+action.result)
+	g.event={}
+	offers()
+
+func depart(i,indices):
+	if g.week%13==0 or g.week>52 or indices.is_empty() or g.trip or g.event: return false
+	if i<0 or i>=g.offers.size(): return false
+	var ids = []
+	for j in indices:
+		if j<0 or j>=g.group.size(): return false
+		if g.group[j].injury or g.group[j].id in ids: return false
+		ids.append(g.group[j].id)
+	g.trip = g.offers[i].duplicate(true)
+	g.trip.merge({"ids":ids,"room":0,"loot":0,"rest":0,"wounds":{}})
+	return true
+
+func party_member(p,vet=false):
+	var active=[]
+	for group in [p.weapon,"magic"]:
+		for id in p.slots.get(group,[]): active.append(skills[id])
+	var stats = p.stats.duplicate()
+	var penalty = int(p.fatigue/40.0)+maxi(0,g.trip.get("wounds",{}).get(p.id,0)-g.trip.get("rest",0))
+	for k in stats: stats[k]=clampi(stats[k]+g.attempt*3-penalty,1,20)
+	return {"id":p.id,"name":p.name,"weapon":p.weapon,"stats":stats,"mastery":p.levels[p.weapon]+g.attempt*8,"veteran":vet,"skills":active,"tactic":p.tactic,"face":p.face}
+
+func party():
+	var party_list = []
+	for p in g.group:
+		if not g.trip or p.id in g.trip.ids: party_list.append(party_member(p))
+	if g.trip:
+		if g.trip.mentor:
+			party_list.append(party_member(g.trip.mentor,true))
+		else:
+			var v = g.trip.v
+			var stats = {}
+			for a in STATS: stats[a]=15
+			var actions = []
+			for s in skills.values():
+				if s.basic and s.group==v[1]: actions.append(s)
+			actions.append(skills["aegis" if v[1]=="staff" else "chain"])
+			party_list.append({"id":"vet","name":v[0],"weapon":v[1],"stats":stats,"mastery":30,"veteran":true,"skills":actions,"tactic":v[3],"face":v[2]})
+	return party_list
+
+func encounter():
+	if g.trip:
+		var t = g.trip
+		return [t.seed+t.room*73,party(),t.area,t.rank,t.room==t.rooms.size()-1,false]
+	var q = int(g.week/13.0)-1
+	return [g.seed+g.year*712+q,party(),AREAS.keys()[q],q+1,q==3,true]
+
+func room_action(action):
+	var t = g.trip
+	if action not in t.rooms[t.room]: return
+	if action=="야영": t.rest+=2
+	elif action=="보물": t.loot+=10+(t.seed+t.room*29)%26
+	else: return
+	t.room+=1
+
+func resolve_battle(success,units):
+	if not g.trip:
+		if not success:
+			g.attempt+=1
+			return
+		for p in g.group:
+			for u in units:
+				if u.id==p.id: p.merit+=roundi((u.get("damage_done",0)+u.get("healing_done",0))/40.0)
+		log_entry("분기 실습 통과  ·  운영 지원금 50 G")
+		g.renown+=4
+		advance(g.group.map(func(p): return p.id))
+		return
+	var t=g.trip
+	if success and t.room<t.rooms.size()-1:
+		for u in units:
+			if u.side==0 and u.hp<=0: t.wounds[u.id]=t.wounds.get(u.id,0)+2
+		t.room+=1
+		t.loot+=8*t.rank
+		return
+	if success:
+		var i=AREAS.keys().find(t.area)
+		g.world[i]=maxi(1,g.world[i]-1)
+		g.gold+=t.pay+t.loot
+		g.renown+=t.rank
+	log_entry(t.name+(" 완수  ·  +%d G"%(t.pay+t.loot) if success else " 철수  ·  현장 경험 획득"))
+	g.trip={}
+	advance(t.ids,success)
+
+func choices():
+	if g.quota>=4: return PATHS.keys()
+	return ["royal"] if g.paths.size()<2 else ["north","east"]
+
+func assign(path):
+	if g.week!=53 or path not in choices(): return
+	var p = g.group[g.paths.size()]
+	var fee = {"royal":40,"north":90,"east":75,"teacher":0,"hero":0}[path]+(p.known.size() if path in ["north","east"] else 0)
+	g.gold+=fee
+	if path=="royal": g.quota+=1
+	p.fatigue=0
+	p.injury=0
+	g.paths.append(path)
+	g.alumni.push_front({"p":p,"path":path,"until":g.year*52+52 if path in ["royal","north","east"] else 0,"history":["%d기 졸업  ·  %s"%[g.year,PATHS[path]]]})
+	log_entry(p.name+"  ·  "+PATHS[path]+" 계약  +%d G"%fee)
+	if g.paths.size()==3:
+		g.year+=1
+		g.gold+=300
+		intake()

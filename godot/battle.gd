@@ -1,0 +1,1120 @@
+extends RefCounted
+
+# All positions are world-space feet. The renderer may run at any frame rate.
+const SIZE := Vector2(2400, 1600)
+const FIELD := Rect2(40, 80, 2320, 1480)
+const CELL := 40
+const WEAPONS := {
+	# reach, base damage, recovery ticks, HP adjustment, combat movement
+	"sword": [52, 7, 13, 0, 6.1], "spear": [89, 9, 15, 4, 5.8],
+	"bow": [226, 8, 16, -8, 5.8], "dagger": [43, 4, 9, -6, 7.0],
+	"axe": [61, 12, 17, 12, 5.3], "hammer": [57, 15, 20, 18, 5.0],
+	"shield": [48, 6, 14, 32, 5.2], "staff": [77, 6, 12, 2, 6.0],
+}
+const MONSTERS := {
+	# display name, HP, damage, reach, recovery ticks, speed
+	"wolf": ["잿털 늑대", 71, 10, 43, 12, 7.7],
+	"orc": ["오크 돌격병", 99, 15, 58, 17, 5.9],
+	"slime": ["끈액 덩어리", 84, 9, 47, 14, 5.1],
+	"bat": ["울음 박쥐", 59, 7, 154, 12, 7.0],
+	"shaman": ["재무늬 주술사", 76, 11, 189, 17, 5.0],
+	"golem": ["이음새 골렘", 126, 19, 63, 21, 4.8],
+}
+const BIOMES := {
+	"canal": ["slime","wolf","bat","orc"],
+	"ruins": ["bat","golem","shaman","slime"],
+	"pass": ["wolf","orc","bat","shaman"],
+	"citadel": ["orc","shaman","golem","wolf"],
+}
+
+var units: Array = []
+var packs: Array = []
+var blocks: Array[Rect2] = []
+var mud: Array[Rect2] = []
+var cover: Array[Rect2] = []
+var events: Array = []
+var metrics: Dictionary = {}
+var tick := 0
+var limit := 1200
+var finished := false
+var success := false
+var summary := ""
+
+var _rng := RandomNumberGenerator.new()
+var _grid := AStarGrid2D.new()
+var _allies: Array = []
+var _enemies: Array = []
+var _active: Array = []
+var _by_id: Dictionary = {}
+var _pending: Dictionary = {}
+var _next_search := -1
+var _rest_until := 0
+var _rank := 1
+var _exam := false
+var _mission := ""
+var _strength := 1.0
+
+func setup(seed_value: int, party: Array, mission: String, rank: int, boss: bool, exam: bool = false) -> void:
+	_rng.seed = seed_value
+	tick = 0
+	finished = false
+	success = false
+	summary = ""
+	_next_search = -1
+	_rest_until = 0
+	_exam = exam
+	_mission = mission if BIOMES.has(mission) else "canal"
+	_rank = clampi(rank, 1, 4 if exam else 3)
+	_strength = 0.65 + 0.175 * clampi(party.size(), 1, 4)
+	units = []
+	packs = []
+	blocks = []
+	mud = []
+	cover = []
+	events = []
+	_allies = []
+	_enemies = []
+	_active = []
+	_by_id = {}
+	_pending = {}
+	metrics = {"kills":0, "cleared":0, "contacts":0, "supports":0, "returns":0,
+		"flanks":0, "retreats":0, "cover_moves":0, "blocked":0, "mud_ticks":0,
+		"distance":0.0, "damage":0, "healing":0, "casts":0}
+	var flip_x := _rng.randf() < 0.5
+	var flip_y := _rng.randf() < 0.5
+	var start := Vector2(218, 770 + _rng.randf_range(-165, 165))
+	if flip_x:
+		start.x = SIZE.x - start.x
+	var count := clampi(2 + _rank, 3, 5)
+	# Encounter lanes include a close pair that can reinforce one another.
+	var homes: Array = [Vector2(760,510),Vector2(1260,1090),Vector2(2100,770)]
+	if count >= 4:
+		homes.insert(2, Vector2(1630,820))
+	if count == 5:
+		homes.insert(1, Vector2(1030,260))
+	var safe := [start]
+	for i in count:
+		var p: Vector2 = homes[i] + Vector2(_rng.randf_range(-43,43),_rng.randf_range(-50,50))
+		if flip_x:
+			p.x = SIZE.x - p.x
+		if flip_y:
+			p.y = SIZE.y - p.y
+		safe.append(p)
+		packs.append({"id":i,"home":p,"center":p,"destination":p,"state":"patrol",
+			"boss":boss and i == count-1,"members":[],"last_seen":-100,"last_pos":p,
+			"alerted":false,"patrol_at":0,"visible":false})
+	_build_field(safe)
+	var slots := [Vector2(0,-47),Vector2(-71,13),Vector2(0,57),Vector2(65,0)]
+	for i in party.size():
+		var slot: Vector2 = slots[i % slots.size()]
+		if flip_x:
+			slot.x = -slot.x
+		_add_human(party[i], start + slot)
+	for pack in packs:
+		_spawn(pack, party.size())
+	if _allies.is_empty():
+		_end(false, "출전 가능한 대원이 없습니다.")
+
+func _build_field(safe: Array) -> void:
+	_grid = AStarGrid2D.new()
+	_grid.region = Rect2i(1,2,58,37)
+	_grid.cell_size = Vector2.ONE * CELL
+	_grid.offset = Vector2.ONE * CELL * 0.5
+	_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	_grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	_grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	_grid.update()
+	var plazas := []
+	for x in 4:
+		for y in 3:
+			plazas.append(Vector2(300+x*600,270+y*530))
+	var counts := [32 if _mission == "ruins" else 25, 16 if _mission == "canal" else 10, 16]
+	for kind in 3:
+		var placed := 0
+		for attempt in 600:
+			if placed >= counts[kind]:
+				break
+			var cells := Rect2i(_rng.randi_range(3,53),_rng.randi_range(4,33),
+				_rng.randi_range(2,4),_rng.randi_range(2,3))
+			var r := Rect2(Vector2(cells.position * CELL),Vector2(cells.size * CELL))
+			if _mission=="canal" and _crosses_stream(r):
+				continue
+			var ok := true
+			for plaza in plazas:
+				if r.grow(80 if kind==0 else 55).has_point(plaza):
+					ok = false
+					break
+			if kind == 0:
+				for p in safe:
+					if r.grow(170).has_point(p):
+						ok = false
+						break
+			if not ok or _overlap(r.grow(66 if kind == 0 else 8), blocks):
+				continue
+			if _overlap(r,cover) or _overlap(r,mud):
+				continue
+			match kind:
+				0:
+					blocks.append(r)
+					_grid.fill_solid_region(cells,true)
+				1:
+					mud.append(r)
+					_grid.fill_weight_scale_region(cells,1.6)
+				2:
+					cover.append(r)
+			placed += 1
+
+# Match the three streams in arena-art.js. The exported canal floor uses
+# seed 202801, whose stream phase is 331. Keep banks clear of terrain props.
+func _crosses_stream(r: Rect2) -> bool:
+	for x in range(int(r.position.x)-8,int(r.end.x)+9,8):
+		var wave := 42.0*sin(x*0.015)
+		for row in 3:
+			var middle := SIZE.y*(row+0.5)/3.0+145.0*sin((x+331)*0.006+row)+wave
+			if middle >= r.position.y-42 and middle <= r.end.y+42:
+				return true
+	return false
+
+func _overlap(rect: Rect2, areas: Array) -> bool:
+	for area: Rect2 in areas:
+		if area.intersects(rect):
+			return true
+	return false
+
+func _inside(p: Vector2, areas: Array) -> bool:
+	for area: Rect2 in areas:
+		if area.has_point(p):
+			return true
+	return false
+
+func _unit(id: String, label: String, pos: Vector2, side: int, hp: int) -> Dictionary:
+	var u := {"id":id,"name":label,"pos":pos,"side":side,"hp":hp,"max_hp":hp,
+		"species":"","weapon":"","face":-1,"pack":-1,"boss":false,"veteran":false,
+		"skills":[],"stats":{},"mastery":0.0,"tactic":"adaptive","target":"","intent":"경계",
+		"facing":Vector2.RIGHT if pos.x < 1200 else Vector2.LEFT,"status":"","shield":0,
+		"ready":0,"casts":{},"effects":{},"shields":{},"swings":0,"next_skill":0,
+		"route":PackedVector2Array(),"waypoint":0,"end":pos,"goal":pos,"until":0,
+		"side_step":1.0 if units.size()%2==0 else -1.0,"trace":pos,"trace_at":0,
+		"armor":0,"regen":0,"range":0.0,"speed":0.0,"damage":0,"interval":0,
+		"damage_done":0,"healing_done":0,"kills":0,"travel":0.0}
+	units.append(u)
+	_by_id[id] = u
+	if side == 0:
+		_allies.append(u)
+	else:
+		_enemies.append(u)
+	return u
+
+func _stat(stats: Dictionary, key: String) -> float:
+	return clampf(float(stats.get(key,10)),1,20)
+
+func _add_human(s: Dictionary, pos: Vector2) -> void:
+	var w := str(s.get("weapon","sword"))
+	var data: Array = WEAPONS.get(w,WEAPONS.sword)
+	var stats: Dictionary = s.get("stats",{})
+	var veteran := bool(s.get("veteran",false))
+	var mastery := maxf(0.0,float(s.get("mastery",10.0)))
+	var health := roundi(55 + _stat(stats,"지구력")*3.4 + _stat(stats,"균형")*1.3 +
+		_stat(stats,"의지") + data[3] + mastery*0.42 + (22 if veteran else 0))
+	var u := _unit(str(s.id),str(s.name),pos,0,health)
+	u.weapon = w
+	u.face = s.get("face",-1)
+	u.stats = stats.duplicate()
+	u.mastery = mastery
+	u.tactic = str(s.get("tactic","adaptive"))
+	u.veteran = veteran
+	u.skills = s.get("skills",[]).duplicate()
+	u.magic = {}
+	for skill in u.skills:
+		if skill is Dictionary and skill.get("group")=="magic":
+			u.magic[skill.id] = true
+	u.range = float(data[0])
+	u.damage = roundi(data[1] + _stat(stats,"정밀")*0.27 + mastery*0.47 +
+		_stat(stats,"민첩" if w in ["bow","dagger"] else "근력")*0.33)
+	u.interval = maxi(6,roundi(data[2] + 2 - mastery*0.07 - _stat(stats,"집중")*0.14))
+	u.speed = data[4] + (_stat(stats,"민첩") + _stat(stats,"기동") - 20)*0.085
+	u.armor = floori(_stat(stats,"방어")/6.5) + (2 if w=="shield" else 0)
+	u.regen = roundi(_stat(stats,"회복력")*0.28)
+	u.intent = "대열 정비"
+
+func _spawn(pack: Dictionary, size: int) -> void:
+	var kinds: Array = BIOMES[_mission]
+	var count := 2 + int(size>=3 and (_rank>1 or pack.boss))
+	var rate: float = [0.87,1.22,1.32,1.46][_rank-1] if _exam else 0.87 + (_rank-1)*0.43
+	var hp_scale := _strength * rate
+	for i in count:
+		var species: String = kinds[_rng.randi_range(0,kinds.size()-1)]
+		var chief: bool = pack.boss and i==0
+		if chief:
+			species = "golem" if _mission in ["ruins","citadel"] else "orc"
+		var data: Array = MONSTERS[species]
+		var hp := roundi(data[1]*hp_scale*(1.68 if chief else 1.0))
+		var pos: Vector2 = pack.home + Vector2.from_angle(i*TAU/count)*46
+		var u := _unit("mob_%d_%d"%[pack.id,i],("우두머리 " if chief else "") + data[0],pos,1,hp)
+		u.pack = pack.id
+		u.species = species
+		u.boss = chief
+		u.range = float(data[3])
+		u.speed = float(data[5])
+		u.interval = int(data[4])
+		u.damage = int(data[2])+(_rank-1)*3+(3 if chief else 0)
+		if _exam:
+			u.damage -= maxi(0,_rank-2)
+		u.armor = 2 if species=="golem" else 0
+		u.tactic = "kite" if u.range>110 else "flank" if species=="wolf" else "adaptive"
+		u.intent = "순찰"
+		u.slot = pos-pack.home
+		pack.members.append(u)
+
+# Segment clipping uses the actual wall for sight and a padded wall for movement.
+func clear_line(a: Vector2, b: Vector2, pad: float = 0.0) -> bool:
+	var delta := b-a
+	var lo := a.min(b)-Vector2.ONE*pad
+	var hi := a.max(b)+Vector2.ONE*pad
+	for wall: Rect2 in blocks:
+		if wall.position.x>hi.x or wall.end.x<lo.x or wall.position.y>hi.y or wall.end.y<lo.y:
+			continue
+		var entry := 0.0
+		var exit := 1.0
+		for k in 2:
+			if absf(delta[k])<0.0001:
+				continue
+			var p := (wall.position[k]-pad-a[k])/delta[k]
+			var q := (wall.end[k]+pad-a[k])/delta[k]
+			entry = maxf(entry,minf(p,q))
+			exit = minf(exit,maxf(p,q))
+		if entry <= exit:
+			return false
+	return true
+
+func _open(p: Vector2) -> bool:
+	if not FIELD.has_point(p):
+		return false
+	for r: Rect2 in blocks:
+		if r.grow(12).has_point(p):
+			return false
+	return true
+
+func _waypoint(u: Dictionary, end: Vector2) -> Vector2:
+	var p: Vector2 = u.pos
+	if clear_line(p,end,12):
+		return end
+	var route: PackedVector2Array = u.route
+	var i: int = u.waypoint
+	if i >= route.size() or end.distance_to(u.end)>77 or not clear_line(p,route[i],12):
+		var start_cell := Vector2i(p/CELL)
+		var end_cell := Vector2i(end/CELL)
+		route = _grid.get_point_path(start_cell,end_cell)
+		u.route = route
+		u.end = end
+		i = 0
+	if route.is_empty():
+		return end
+	while i+1<route.size() and clear_line(p,route[i+1],12):
+		i += 1
+	u.waypoint = i
+	return route[i]
+
+func _move(u: Dictionary, goal: Vector2, speed: float, forced: bool = false) -> void:
+	if not forced and _has(u,"root"):
+		u.intent = "속박"
+		return
+	if not forced and not _open(goal):
+		return
+	var waypoint := goal if forced else _waypoint(u,goal)
+	var p: Vector2 = u.pos
+	var step := minf(speed,p.distance_to(waypoint))
+	if step < 0.1:
+		return
+	if not forced:
+		if _inside(p,mud):
+			step *= 0.48 + _stat(u.stats,"기동")*0.015
+			if u.side == 0:
+				metrics.mud_ticks += 1
+		if _has(u,"slow"):
+			step *= 0.5
+	var ahead := p.direction_to(waypoint)
+	var best := -INF
+	var chosen := p
+	var turn := 0.0
+	for angle: float in [0.0,0.56,-0.56,1.02,-1.02,1.47,-1.47,1.93,-1.93]:
+		if forced and angle != 0:
+			break
+		var axis := ahead.rotated(angle*u.side_step)
+		var candidate := p+axis*step
+		if not FIELD.has_point(candidate) or not clear_line(p,candidate,12):
+			continue
+		var score := cos(angle)
+		for v in units:
+			if v.id==u.id or v.hp<=0:
+				continue
+			if candidate.distance_squared_to(v.pos)<26*26:
+				score = -INF
+				break
+			if (candidate+axis*18).distance_squared_to(v.pos)<26*26:
+				score -= 0.8
+		if score > best:
+			best = score
+			chosen = candidate
+			turn = angle
+			if score >= 1.0:
+				break
+	if turn < 0:
+		u.side_step *= -1.0
+	var moved := p.distance_to(chosen)
+	if moved>0:
+		u.pos = chosen
+		u.travel += moved
+		if u.side==0:
+			metrics.distance += moved
+		if not forced:
+			u.facing = p.direction_to(chosen)
+	if not forced and tick-u.trace_at>=12:
+		if chosen.distance_to(u.trace)<14 and chosen.distance_to(goal)>45:
+			u.waypoint = u.route.size()
+			for a: float in [1.3,-1.3,2.1,-2.1]:
+				var exit := p+ahead.rotated(a)*67
+				if _open(exit) and clear_line(p,exit,13):
+					u.goal = exit
+					u.until = tick+9
+					u.intent = "우회"
+					break
+		u.trace = chosen
+		u.trace_at = tick
+
+func _push(u: Dictionary, origin: Vector2, length: float) -> void:
+	var direction := origin.direction_to(u.pos)*signf(length)
+	var remaining := absf(length)
+	while remaining>0.01:
+		var part := minf(7.0,remaining)
+		_move(u,u.pos+direction*part,part,true)
+		remaining -= part
+
+func _nearest(point: Vector2, candidates: Array, radius: float = INF, sight: bool = false) -> Dictionary:
+	var found := {}
+	var best := radius*radius
+	for v in candidates:
+		if v.hp<=0:
+			continue
+		var d := point.distance_squared_to(v.pos)
+		if d<=best and (not sight or clear_line(point,v.pos)):
+			best = d
+			found = v
+	return found
+
+func _weakest(candidates: Array) -> Dictionary:
+	var least := INF
+	var found := {}
+	for v in candidates:
+		if v.hp>0 and float(v.hp)/v.max_hp<least:
+			least = float(v.hp)/v.max_hp
+			found = v
+	return found
+
+func _seen_by(pack: Dictionary) -> Dictionary:
+	var hunting: bool = pack.state=="engage"
+	for monster in pack.members:
+		if monster.hp<=0:
+			continue
+		for a in _allies:
+			if a.hp<=0:
+				continue
+			var d: float = monster.pos.distance_squared_to(a.pos)
+			var sight := 520.0 if hunting else 245.0 if pack.state=="return" else 352.0
+			if d>sight*sight:
+				continue
+			if not hunting and d>220*220 and _inside(a.pos,cover):
+				continue
+			if clear_line(monster.pos,a.pos):
+				return a
+	return {}
+
+func _engage(pack: Dictionary, contact: Dictionary) -> void:
+	if pack.state!="engage":
+		metrics.contacts += 1
+	pack.state = "engage"
+	pack.visible = true
+	pack.last_seen = tick
+	pack.last_pos = contact.pos
+	pack.destination = contact.pos
+	# A single call per encounter, not a relay that wakes the whole map.
+	if pack.alerted:
+		return
+	pack.alerted = true
+	for other in packs:
+		if other.state=="patrol" and other.center.distance_to(pack.center)<510:
+			other.state = "support"
+			other.last_seen = tick
+			other.destination = pack.center if _open(pack.center) else pack.last_pos
+			metrics.supports += 1
+			break
+
+func _update_packs() -> void:
+	_active.clear()
+	for pack in packs:
+		if pack.state=="cleared":
+			continue
+		var total := Vector2.ZERO
+		var count := 0
+		for u in pack.members:
+			if u.hp>0:
+				total += u.pos
+				count += 1
+		pack.visible = false
+		if count==0:
+			pack.state = "cleared"
+			metrics.cleared += 1
+			_rest_until = tick+10
+			continue
+		pack.center = total / count
+		var contact := _seen_by(pack)
+		if not contact.is_empty():
+			_engage(pack,contact)
+		elif pack.state in ["engage","support"]:
+			var patience := 37 if pack.state=="engage" else 64
+			if tick-pack.last_seen>patience:
+				pack.state = "return"
+				pack.destination = pack.home
+				metrics.returns += 1
+		elif pack.state=="return" and pack.center.distance_to(pack.home)<55:
+			pack.state = "patrol"
+			pack.patrol_at = tick
+			pack.alerted = false
+		if pack.state=="patrol" and (tick>=pack.patrol_at or pack.center.distance_to(pack.destination)<23):
+			pack.destination = pack.home + Vector2.from_angle(_rng.randf_range(0,TAU))*_rng.randf_range(74,109)
+			pack.patrol_at = tick+65
+		if pack.state=="engage":
+			for u in pack.members:
+				if u.hp>0:
+					_active.append(u)
+
+func _patrol(u: Dictionary, pack: Dictionary) -> void:
+	u.target = ""
+	u.intent = {"support":"지원 이동","patrol":"순찰","return":"복귀","engage":"추적"}[pack.state]
+	var speed := 3.1 if pack.state=="patrol" else 9.4
+	var goal: Vector2 = pack.destination + u.slot
+	if not _open(goal):
+		goal = pack.destination
+	if u.pos.distance_to(goal)>4:
+		_move(u,goal,speed)
+
+func _search() -> void:
+	var lead := {}
+	var score := -INF
+	for a in _allies:
+		if a.hp<=0:
+			continue
+		var value: float = a.hp + (55 if a.range<100 else 0) + (35 if a.veteran else 0)
+		if value>score:
+			score = value
+			lead = a
+	if lead.is_empty():
+		return
+	if _next_search<0 or packs[_next_search].state=="cleared":
+		var best := INF
+		for pack in packs:
+			if pack.state=="cleared":
+				continue
+			var d: float = pack.home.distance_to(lead.pos)+(3000.0 if pack.boss else 0.0)
+			if d<best:
+				best = d
+				_next_search = pack.id
+	if _next_search<0:
+		return
+	var point: Vector2 = packs[_next_search].home
+	var forward: Vector2 = lead.pos.direction_to(point)
+	var slot := 0
+	for a in _allies:
+		if a.hp<=0 or _has(a,"stun"):
+			continue
+		a.target = ""
+		if tick<_rest_until:
+			if tick==_rest_until-5:
+				_heal(a,a,roundi(_stat(a.stats,"회복력")*0.55))
+			a.intent = "재정비"
+			continue
+		var goal := point
+		var speed := 12.0
+		if a.id==lead.id:
+			a.intent = "탐색"
+		else:
+			slot += 1
+			var side := 0 if slot==3 else 1 if slot==1 else -1
+			goal = lead.pos-forward*(142 if slot==3 else 73)+forward.orthogonal()*side*58
+			if not _open(goal):
+				goal = lead.pos
+			speed = 14.1
+			a.intent = "대열 합류" if a.pos.distance_to(lead.pos)>200 else "대열 유지"
+		if a.pos.distance_to(goal)>10:
+			_move(a,goal,speed)
+
+func _has(u: Dictionary, effect: String) -> bool:
+	return u.effects.has(effect) and u.effects[effect].until>tick
+
+func _apply(u: Dictionary, key: String, duration: int, power: int = 0, source: String = "") -> void:
+	if u.hp<=0:
+		return
+	var end := tick+duration
+	if _has(u,key):
+		end = maxi(end,u.effects[key].until)
+	u.effects[key] = {"until":end,"power":power,"source":source}
+
+func _status(u: Dictionary) -> String:
+	if u.hp<=0:
+		return "전투 불능"
+	const LABELS := {"stun":"기절","root":"속박","mark":"표식","taunt":"도발",
+		"burn":"화상","bleed":"출혈","poison":"중독","slow":"둔화","weaken":"약화",
+		"expose":"약점","haste":"가속","counter":"반격","attack":"고무","thorn":"가시"}
+	for key in LABELS:
+		if _has(u,key):
+			return LABELS[key]
+	if _inside(u.pos,cover):
+		return "엄폐"
+	if _inside(u.pos,mud):
+		return "진흙"
+	return ""
+
+func _log_event(u: Dictionary, t: Dictionary, skill: String, amount: int, kind: String) -> void:
+	var action: String = u.name
+	if skill!="":
+		for item in u.skills:
+			if item is Dictionary and item.get("id")==skill:
+				action += " · "+str(item.get("name",skill))
+				break
+	var label := "피해" if kind=="attack" else "회복" if kind=="heal" else "보호막" if kind=="shield" else "시전"
+	var value := " %s %d"%[label,absi(amount)] if amount!=0 else " "+label
+	events.append({"tick":tick,"from":u.id,"to":t.id,"skill":skill,"kind":kind,
+		"amount":amount,"text":action+" → "+str(t.name)+value})
+
+func _damage(u: Dictionary, t: Dictionary, amount: int, skill: String = "") -> void:
+	if t.hp<=0:
+		return
+	if skill=="":
+		if _has(u,"weaken"):
+			amount -= 4
+		if _has(u,"attack"):
+			amount += u.effects.attack.power
+		if _has(t,"expose"):
+			amount += t.effects.expose.power
+		if u.range>=110 and _inside(t.pos,cover):
+			amount = roundi(amount*0.7)
+		if u.side==0 and t.target!=u.id:
+			amount += floori(_stat(u.stats,"협동")/5.0)
+		amount = maxi(1,amount-t.armor)
+	elif u.side==0 and u.magic.has(skill):
+		amount = roundi(amount*(0.8+_stat(u.stats,"감응")*0.02))
+	if _has(t,"counter"):
+		amount -= 4
+	if _has(t,"mark"):
+		amount += 5
+	amount = maxi(0,amount)
+	for key in t.shields:
+		var blocked := mini(amount,t.shields[key])
+		t.shields[key] -= blocked
+		t.shield -= blocked
+		amount -= blocked
+	var harm := mini(t.hp,amount)
+	t.hp -= harm
+	u.damage_done += harm
+	if u.side==0:
+		metrics.damage += harm
+	_log_event(u,t,skill,harm,"attack")
+	if t.hp<=0:
+		t.target = ""
+		t.intent = "전투 불능"
+		t.status = "전투 불능"
+		u.kills += 1
+		if u.side==0:
+			metrics.kills += 1
+	if skill=="" and u.hp>0:
+		for key in ["counter","thorn"]:
+			if _has(t,key):
+				var effect: Dictionary = t.effects[key]
+				var caster: Dictionary = _by_id[effect.source]
+				_damage(caster,u,effect.power,"riposte" if key=="counter" else "thorn")
+
+func _heal(u: Dictionary, t: Dictionary, amount: int, skill: String = "") -> void:
+	if t.is_empty() or t.hp<=0 or t.hp>=t.max_hp:
+		return
+	var gain := mini(t.max_hp-t.hp,roundi(amount*(0.8+_stat(u.stats,"신앙")*0.02)))
+	t.hp += gain
+	u.healing_done += gain
+	if u.side==0:
+		metrics.healing += gain
+	_log_event(u,t,skill,-gain,"heal")
+
+func _shield(u: Dictionary, t: Dictionary, amount: int, skill: String) -> void:
+	if t.is_empty() or t.hp<=0:
+		return
+	var added := roundi(amount*(0.8+_stat(u.stats,"제어")*0.02))
+	t.shield += added-int(t.shields.get(skill,0))
+	t.shields[skill] = added
+	_log_event(u,t,skill,added,"shield")
+
+func _schedule(u: Dictionary, t: Dictionary, skill: String, after: int, amount: int,
+		kind: String = "hit", radius: int = 0) -> void:
+	var deadline := tick+after
+	if not _pending.has(deadline):
+		_pending[deadline] = []
+	_pending[deadline].append({"u":u.id,"t":t.id,"skill":skill,"n":amount,"kind":kind,"r":radius,"pos":t.pos})
+
+func _resolve_pending() -> void:
+	for effect in _pending.get(tick,[]):
+		var u: Dictionary = _by_id[effect.u]
+		var t: Dictionary = _by_id[effect.t]
+		match effect.kind:
+			"regen":
+				_heal(u,_weakest(_allies),effect.n,effect.skill)
+			"pulse","erupt":
+				var origin: Vector2 = t.pos if effect.kind=="pulse" else effect.pos
+				for foe in _nearby(origin,effect.r):
+					_damage(u,foe,effect.n,effect.skill)
+			"bloom":
+				var enemy := _weakest(_active)
+				if not enemy.is_empty():
+					_damage(u,enemy,effect.n,effect.skill)
+			_:
+				_damage(u,t,effect.n,effect.skill)
+	_pending.erase(tick)
+
+func _nearby(center: Vector2, radius: float) -> Array:
+	var found := []
+	for v in _active:
+		if v.hp>0 and center.distance_squared_to(v.pos)<=radius*radius and clear_line(center,v.pos):
+			found.append(v)
+	return found
+
+func _dot(u: Dictionary,t: Dictionary,skill: String,key: String,n: int,seconds: int) -> void:
+	var interval := 5 if key=="bleed" and skill!="rend" else 10
+	_apply(t,key,seconds*10)
+	for after in range(interval,seconds*10+1,interval):
+		_schedule(u,t,skill,after,n)
+
+func _nearest_other(t: Dictionary) -> Dictionary:
+	var candidates := []
+	for v in _active:
+		if v.id!=t.id:
+			candidates.append(v)
+	return _nearest(t.pos,candidates,250,true)
+
+func _protector() -> Dictionary:
+	for a in _allies:
+		if a.veteran and a.hp>0:
+			return a
+	return _weakest(_allies)
+
+# Compact catalog actions, with durations in tenths of a second except DoTs.
+func _perform(u: Dictionary,t: Dictionary,id: String,actions: Array) -> void:
+	for effect in actions:
+		var op: String = effect[0]
+		var n := int(effect[1])
+		var a := int(effect[2]) if effect.size()>2 else 0
+		var b := int(effect[3]) if effect.size()>3 else 0
+		match op:
+			"hit":
+				_damage(u,t,n,id)
+			"dash":
+				_push(u,t.pos,-maxf(0,u.pos.distance_to(t.pos)-36))
+				_damage(u,t,n,id)
+			"wound":
+				_damage(u,t,n+floori((u.max_hp-u.hp)*0.25),id)
+			"finish":
+				_damage(u,t,n+floori((t.max_hp-t.hp)*0.2),id)
+			"ratio":
+				_damage(u,t,maxi(10,roundi(t.hp*n*0.01)),id)
+			"distance":
+				_damage(u,t,n+floori(u.pos.distance_to(t.pos)/15.0),id)
+			"splash","blast":
+				for v in _nearby(t.pos,a):
+					if op=="splash" or v.id!=t.id:
+						_damage(u,v,n,id)
+			"pulse","erupt":
+				_schedule(u,t,id,b,n,op,a)
+			"combo":
+				_damage(u,t,n,id)
+				for i in range(1,a):
+					_schedule(u,t,id,i*b,n)
+			"echo","bloom":
+				_schedule(u,t,id,a,n,op)
+			"rebound","arc":
+				var other := _nearest_other(t)
+				if not other.is_empty():
+					_damage(u,other,n,id)
+					if op=="arc":
+						_apply(other,"stun",a)
+			"split","line":
+				for v in _nearby(t.pos,325):
+					if v.id!=t.id and (op=="split" or v.pos.distance_to(Geometry2D.get_closest_point_to_segment(v.pos,u.pos,t.pos))<=46):
+						_damage(u,v,n,id)
+			"burn","bleed","poison":
+				_dot(u,t,id,op,n,a)
+			"cloud","scorch":
+				for v in _nearby(t.pos,n):
+					_dot(u,v,id,"burn" if op=="scorch" else "poison",a,b)
+			"stun","root","slow","taunt","weaken","expose":
+				_apply(t,op,n,a,u.id)
+			"delay":
+				t.ready = maxi(t.ready,tick)+n
+			"bind","chill","blind","silence":
+				for v in _nearby(t.pos,n):
+					if op=="silence":
+						v.ready = maxi(v.ready,tick)+a
+					else:
+						_apply(v,{"bind":"root","chill":"slow","blind":"weaken"}[op],a)
+			"push","pull":
+				_push(t,u.pos,n if op=="push" else -n)
+			"retreat":
+				_push(u,t.pos,n)
+			"repel":
+				for v in _nearby(t.pos,110):
+					_push(v,u.pos,n)
+			"gather":
+				for v in _nearby(t.pos,300):
+					if v.id!=t.id:
+						_push(v,t.pos,-n)
+			"escort":
+				_shield(u,_weakest(_allies),n,id)
+			"protect":
+				_shield(u,_protector(),n,id)
+			"brace":
+				_shield(u,u,n,id)
+			"party","restore","rally","thorn","refresh":
+				for ally in _allies:
+					match op:
+						"party":
+							_shield(u,ally,n,id)
+						"restore":
+							_heal(u,ally,n,id)
+						"refresh":
+							ally.ready = maxi(tick,ally.ready-n)
+						_:
+							_apply(ally,"attack" if op=="rally" else "thorn",n,a,u.id)
+			"nurse","herbHeal":
+				_heal(u,_weakest(_allies),n,id)
+			"recover":
+				_heal(u,u,n,id)
+			"regen":
+				for i in range(1,a+1):
+					_schedule(u,t,id,10*i,n,"regen")
+			"empower":
+				_apply(u,"attack",n,a,u.id)
+			"reset":
+				var ally := _protector() if n else u
+				ally.ready = tick
+
+# The original 24 skills have special activation conditions. The later catalog
+# entries supply their own reach, targeting policy and action sequence.
+const SPECIAL_REACH := {
+	"rush":110,"pierce":100,"sweep":110,"pin":150,"skewer":90,"thrust":90,
+	"rain":220,"snipe":300,"snare":240,"mend":240,"aegis":195,"nova":195,
+	"chain":195,"haste":195,"drain":195
+}
+const SPECIAL_ACTIONS := {
+	"rush":[["dash",18]], "execute":[["hit",36]], "flurry":[["combo",7,3,3]],
+	"rend":[["hit",10],["bleed",5,3]],"pin":[["hit",14],["root",20]],
+	"thrust":[["combo",11,2,5]], "double":[["combo",9,2,3]],
+	"rain":[["splash",12,140]], "snipe":[["hit",29]],"venom":[["hit",6],["poison",5,5]],
+	"snare":[["hit",12],["stun",20]],"aegis":[["party",16]],
+	"banner":[["party",10],["rally",40,4]],
+}
+
+func _skill_target(u: Dictionary, skill: Dictionary, focus: Dictionary) -> Dictionary:
+	var id: String = skill.id
+	var reach: float = skill.get("reach",SPECIAL_REACH.get(id,u.range))
+	var aim: String = skill.get("aim","focus")
+	if id in ["mend","drain"]:
+		var patient := _weakest(_allies)
+		if patient.is_empty() or patient.hp>patient.max_hp*(0.8 if id=="mend" else 0.999):
+			return {}
+		if id=="mend":
+			return patient if u.pos.distance_to(patient.pos)<=reach and clear_line(u.pos,patient.pos) else {}
+	if id=="snipe":
+		aim = "far"
+	if id in ["pin","snare"]:
+		aim = "flank"
+	if id=="nova":
+		aim = "threat"
+	var guard := _weakest(_allies) if aim=="threat" else {}
+	var best := -INF
+	var chosen := {}
+	for v in _active:
+		if v.hp<=0:
+			continue
+		var d: float = u.pos.distance_to(v.pos)
+		if d>reach or not clear_line(u.pos,v.pos):
+			continue
+		if id=="execute" and v.hp>v.max_hp*0.45:
+			continue
+		var score: float = -d
+		match aim:
+			"far":
+				score = d
+			"weak":
+				score = -float(v.hp)/v.max_hp
+			"strong":
+				score = v.hp
+			"focus":
+				if v.id==focus.id:
+					score += 500
+			"threat":
+				score = -v.pos.distance_to(guard.pos)
+			"flank":
+				if v.species in ["wolf","bat"]:
+					score += 400
+			"archer":
+				if v.range>110:
+					score += 400
+			"crowd":
+				score += _nearby(v.pos,100).size()*500
+		if score>best:
+			best = score
+			chosen = v
+	return chosen
+
+func _cast(u: Dictionary, focus: Dictionary) -> bool:
+	if tick<u.next_skill:
+		return false
+	for skill in u.skills:
+		if not skill is Dictionary or not skill.has("id"):
+			continue
+		var id: String = skill.id
+		if tick<u.casts.get(id,0):
+			continue
+		var t := _skill_target(u,skill,focus)
+		if t.is_empty():
+			continue
+		var magic: bool = skill.get("group","")=="magic"
+		var rate := 1.16-(_stat(u.stats,"마력량")+_stat(u.stats,"제어"))*0.009 if magic else 1.0
+		u.casts[id] = tick+maxi(1,roundi(skill.get("cd",5.0)*rate*10))
+		u.next_skill = tick+clampi(roundi(5-_stat(u.stats,"판단")*0.18),2,5)
+		u.intent = str(skill.get("name",id))
+		u.facing = u.pos.direction_to(t.pos)
+		u.target = t.id
+		metrics.casts += 1
+		var before := events.size()
+		var actions: Array = skill.get("effects",SPECIAL_ACTIONS.get(id,[]))
+		if not actions.is_empty():
+			_perform(u,t,id,actions)
+		else:
+			match id:
+				"cleave","sweep","nova":
+					var center: Vector2 = t.pos if id=="nova" else u.pos
+					var radius := 95 if id=="cleave" else 110 if id=="sweep" else 105
+					for v in _nearby(center,radius):
+						_damage(u,v,22 if id=="cleave" else 10 if id=="sweep" else 8,id)
+						if id!="cleave":
+							_apply(v,"stun",10 if id=="sweep" else 15)
+				"riposte","haste":
+					for ally in _allies:
+						if id=="riposte":
+							_apply(ally,"counter",30,8,u.id)
+						elif not _has(ally,"haste"):
+							_apply(ally,"haste",30)
+							ally.ready = tick+ceili(maxi(0,ally.ready-tick)*0.5)
+				"skewer":
+					_damage(u,t,maxi(12,roundi(t.hp*0.2)),id)
+				"pierce":
+					var forward: Vector2 = u.pos.direction_to(t.pos)
+					_damage(u,t,14,id)
+					for v in _nearby(t.pos,150):
+						var delta: Vector2 = v.pos-t.pos
+						if delta.dot(forward)>0 and absf(delta.cross(forward))<45:
+							_damage(u,v,14,id)
+							break
+				"mark":
+					_damage(u,t,8,id)
+					_apply(t,"mark",40)
+				"mend":
+					_heal(u,t,28,id)
+				"drain":
+					var hp_before: int = t.hp
+					_damage(u,t,16,id)
+					_heal(u,_weakest(_allies),hp_before-t.hp,id)
+				"chain":
+					var remaining := _active.duplicate()
+					var next := t
+					for amount in [15,10,5]:
+						if next.is_empty():
+							break
+						_damage(u,next,amount,id)
+						remaining.erase(next)
+						next = _nearest(next.pos,remaining,235,true)
+		if events.size()==before:
+			_log_event(u,t,id,0,"cast")
+		return true
+	return false
+
+func _target(u: Dictionary, targets: Array) -> Dictionary:
+	if _has(u,"taunt"):
+		var provoker: Dictionary = _by_id[u.effects.taunt.source]
+		if provoker.hp>0:
+			return provoker
+	var chosen := {}
+	var best := INF
+	for v in targets:
+		if v.hp<=0:
+			continue
+		var d: float = u.pos.distance_to(v.pos)
+		var score: float = d
+		if v.id==u.target:
+			score -= 53
+		if d<=u.range and clear_line(u.pos,v.pos):
+			score -= 125
+		if v.hp<=u.damage:
+			score -= _stat(u.stats,"판단")*6.0
+		if u.tactic=="flank" and v.range>=110:
+			score -= 78
+		if u.side==0 and (u.veteran or u.tactic=="hold") and v.target not in ["",u.id]:
+			score -= 64
+		if u.side==1 and v.weapon=="shield":
+			score -= 44
+		if score<best:
+			best = score
+			chosen = v
+	return chosen
+
+func _maneuver(u: Dictionary, t: Dictionary) -> void:
+	var d: float = u.pos.distance_to(t.pos)
+	var direction: Vector2 = u.pos.direction_to(t.pos)
+	var ranged: bool = u.range>=110
+	var withdrawing: bool = u.tactic=="kite" or (ranged and d<u.range*0.62)
+	var forward := -53.0 if withdrawing else minf(27,d*0.44)
+	var side := 44.0 if d<100 else 68.0
+	var best := -INF
+	var goal: Vector2 = u.pos
+	var intent := "거리 확보" if withdrawing else "측면 진입"
+	for sign_value in [u.side_step,-u.side_step]:
+		var p: Vector2 = u.pos+direction*forward+direction.orthogonal()*side*sign_value
+		if not _open(p) or not clear_line(u.pos,p,13):
+			continue
+		var score := 3.0 if sign_value==u.side_step else 0.0
+		if _inside(p,mud):
+			score -= 20
+		if clear_line(p,t.pos):
+			score += 20
+		if _inside(p,cover):
+			score += 40
+		if score>best:
+			best = score
+			goal = p
+	if ranged and not _inside(u.pos,cover):
+		for area: Rect2 in cover:
+			var point: Vector2 = u.pos.clamp(area.position+Vector2.ONE*9,area.end-Vector2.ONE*9)
+			if u.pos.distance_to(point)<85 and point.distance_to(t.pos)<u.range and clear_line(u.pos,point,13) and clear_line(point,t.pos):
+				goal = point
+				intent = "엄폐 이동"
+				break
+	if goal!=u.pos:
+		u.goal = goal
+		u.until = tick+clampi(u.ready-tick-1,4,10)
+		u.intent = intent
+		if u.side==0:
+			var category := "cover_moves" if intent=="엄폐 이동" else "retreats" if withdrawing else "flanks"
+			metrics[category] += 1
+
+func _basic(u: Dictionary, t: Dictionary) -> void:
+	u.swings += 1
+	u.ready = tick+ceili(u.interval*(0.5 if _has(u,"haste") else 1.0))
+	u.intent = "조준 사격" if u.range>110 else "근접 타격"
+	u.facing = u.pos.direction_to(t.pos)
+	u.until = 0
+	if u.species=="shaman" and u.swings%3==0:
+		var friend := _weakest(packs[u.pack].members)
+		if not friend.is_empty() and friend.hp<friend.max_hp*0.7:
+			_heal(u,friend,17+4*_rank)
+			u.intent = "동료 치유"
+			return
+	var extra := 5 if u.species=="wolf" and u.swings%3==1 else 0
+	if u.side==0 and u.swings%4==0:
+		extra += floori((_stat(u.stats,"집중")+_stat(u.stats,"정밀"))*0.25)
+	_damage(u,t,u.damage+extra)
+	if t.hp<=0:
+		return
+	if u.species=="slime":
+		_apply(t,"slow",14)
+	elif u.species=="golem" and u.swings%2==0:
+		_apply(t,"stun",5)
+	elif u.species=="orc":
+		_push(t,u.pos,23-_stat(t.stats,"균형")*0.7)
+	elif u.weapon=="shield" and u.swings%3==1:
+		_apply(t,"taunt",22,0,u.id)
+
+func _combat(u: Dictionary, opponents: Array) -> void:
+	var t := _target(u,opponents)
+	if t.is_empty():
+		return
+	if u.target!=t.id:
+		u.until = 0
+	u.target = t.id
+	if u.side==0 and _cast(u,t):
+		return
+	var d: float = u.pos.distance_to(t.pos)
+	var sight := clear_line(u.pos,t.pos)
+	var close: bool = d<=u.range and sight
+	if close and tick>=u.ready:
+		_basic(u,t)
+		return
+	if u.until<=tick and u.ready-tick>3 and close and u.tactic!="hold":
+		if u.tactic!="adaptive" or u.range>110 or u.swings%2:
+			_maneuver(u,t)
+	if tick<u.until and u.pos.distance_to(u.goal)>6:
+		_move(u,u.goal,u.speed)
+	elif not close:
+		if not sight:
+			u.intent = "우회"
+			if u.side==0:
+				metrics.blocked += 1
+		elif u.tactic=="hold":
+			u.intent = "진로 차단"
+		else:
+			u.intent = "압박" if d<245 else "합류"
+		var speed: float = u.speed if d<245 else u.speed*1.7
+		_move(u,t.pos,minf(speed,d-u.range+0.5) if sight else speed)
+	else:
+		u.intent = "진형 유지" if u.tactic=="hold" else "재장전" if u.range>110 else "공격 대기"
+
+func _end(win: bool, text: String) -> void:
+	finished = true
+	success = win
+	summary = text
+
+func step() -> void:
+	if finished:
+		return
+	tick += 1
+	_resolve_pending()
+	_update_packs()
+	if _active.is_empty():
+		_search()
+	for u in units:
+		if u.hp<=0:
+			continue
+		if _has(u,"stun"):
+			u.intent = "기절"
+		elif u.side==0:
+			if tick%50==0:
+				_heal(u,u,u.regen)
+			if not _active.is_empty():
+				_combat(u,_active)
+		else:
+			var pack: Dictionary = packs[u.pack]
+			# A pack that loses sight investigates only the last known location.
+			if pack.state=="engage" and pack.visible:
+				_combat(u,_allies)
+			else:
+				_patrol(u,pack)
+		u.status = _status(u)
+	var living := 0
+	var students := 0
+	for a in _allies:
+		if a.hp>0:
+			living += 1
+			if not a.veteran:
+				students += 1
+	if living==0 or (not _exam and students==0):
+		_end(false,"학생들이 쓰러져 작전을 중단했습니다.")
+	elif metrics.kills==_enemies.size():
+		_update_packs()
+		_end(true,"몬스터 무리 %d곳을 모두 제압했습니다."%packs.size())
+	elif tick>=limit:
+		_end(false,"%d초 안에 남은 무리를 제압하지 못했습니다."%roundi(limit/10.0))

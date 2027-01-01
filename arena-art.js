@@ -343,10 +343,142 @@ const ArenaArt=(()=>{
     }
     for(const x of [0,w])for(let y=0;y<h;y+=26)bush(x,y,12+rnd(13));
   }
-  function build(a,mission){
+  // Patches share the palette of the grass, shrubs and masonry around them.
+  // Keep the simulation's bounds but feather the actual vegetation into the
+  // floor. The same brush is used for the native transparent texture atlas.
+  const undergrowth={
+    canal:  '142c2e 1b3434 264539 335745 46694b 668354 b4ac69',
+    ruins:  '201934 2e2643 3e3651 544366 755681 9c729b d99cc4',
+    pass:   '2b2023 432c29 593a2c 774b30 986534 bf903f e7bc6b',
+    citadel:'202e44 263d54 35536a 466478 65879b 8eacbe c1d8e2'
+  };
+  const silt={
+    canal:  '30262c 453432 53413a 6b523d 866747 987955 e2b97e',
+    ruins:  '261c30 392431 53333b 714847 925758 b87861 e6a97f',
+    pass:   '291925 462627 603328 814c30 9e633a c98c52 f1b56d',
+    citadel:'272434 413439 573f42 71544c 906d58 b88e77 e4c3a3'
+  };
+  // Positive inside a rounded contour. Two scales of displacement prevent
+  // repeated straight boundaries even on a very long strip of reeds.
+  function edgeProfile(w,h,rnd){
+    const phase=rnd(628)/100,tilt=rnd(25)-12;
+    return (u,v)=>{
+      const nx=u*2/w-1,ny=v*2/h-1;
+      const wave=5*Math.sin(u*.1+phase)+3*Math.sin(v*.14-u*.09+phase);
+      const dy=ny+(nx*tilt+wave)*2/h,dx=nx+Math.sin(v*.11+phase)*11/w;
+      return (1-Math.hypot(dx,dy))*Math.min(w,h)*.5+Math.sin(u*.21+v*.15+phase)*3;
+    };
+  }
+  function thicket({x,y,w,h},mission,art,rnd,flowers){
+    const {box,oval,line,poly}=art;
+    const reeds=colors(undergrowth[mission]);
+    const boundary=edgeProfile(w,h,rnd);
+    const frost=mission==='citadel',dusk=mission==='ruins',dry=mission==='pass';
+    const breeze=rnd(4)-2;
+    const offset=rnd(900);
+    const gaps=(u,v)=>5*Math.sin((u+offset)*.099+v*.046)+4*Math.sin(v*.16-u*.048);
+    // Spaced leaf litter and low, translucent shadows let the original
+    // material (grass, paving, stone or snow) show through all the way in.
+    for(let i=0;i<w*h/24;i++){
+      const u=rnd(w+18)-9,v=rnd(h+18)-9,d=boundary(u,v)+gaps(u,v)*.5;
+      if(d < -10)continue;
+      if(d>1)oval(x+u,y+v,4+rnd(7),2+rnd(4),reeds[1]+'52');
+      else if(!rnd(2))box(x+u,y+v,2+rnd(4),1+rnd(2),reeds[3+rnd(3)]+'a6');
+    }
+    // Place clumps in depth order. Tall seed stalks rise above the blades.
+    for(let j=-2;j<h+5;j+=6)for(let i=-4+rnd(4);i<w+6;i+=6+rnd(6)){
+      const u=i+rnd(5),v=j+rnd(4),d=Math.min(boundary(u,v)-3,11)+gaps(u,v)*1.3;
+      if(d < -7||rnd(20)>d+7)continue;
+      const fade=Math.max(.25,Math.min(1,(d+7)/21));
+      const px=x+u,py=y+v;
+      const len=Math.max(3,Math.round((8+rnd(10))*fade));
+      const tone=2+(Math.sin(u*.093+v*.13)+Math.cos(v*.21)>.1?1:0);
+      const lean=breeze+rnd(5)-2;
+      oval(px+1,py,3+Math.round(fade*4),2,reeds[0]+'80');
+      if(Math.cos(u*.065+offset)+Math.sin(v*.16+u*.05)>.65){
+        // Clusters of wider leaves break up the silhouette of upright rushes.
+        const r=Math.round((5+rnd(6))*fade);
+        oval(px,py-2,r+1,Math.ceil(r*.45),reeds[1]);
+        oval(px,py-4,r,Math.ceil(r*.55),reeds[tone]);
+        for(let k=0;k<r*2;k++){
+          const a=rnd(2*r)-r,b=Math.round(Math.abs(a)*.35)-rnd(6);
+          box(px+a,py-4+b,2+rnd(4),1+rnd(2),reeds[tone+(b<0?1:0)]);
+          if(b<-2&&!rnd(3))box(px+a,py-5+b,3,1,reeds[5]);
+        }
+        continue;
+      }
+      poly(reeds[tone-1],px-4,py,px-7,py-len*.62,px-3,py-3,px+lean-1,py-len,
+        px+1,py-3,px+6,py-len*.75,px+4,py);
+      for(let k=-1;k<=1;k++){
+        const dx=k*2,tip=px+dx+k*(2+rnd(3))+lean,top=py-Math.round(len*(.5+rnd(55)/100));
+        poly(reeds[tone+rnd(2)],px+dx-2,py,tip,top,px+dx+1,py-3,px+dx+1,py);
+        line(tip,top,Math.round((tip+px+dx)*.5),Math.round((top+py)*.5),reeds[tone+1+rnd(2)]);
+        if(frost&&!rnd(3))box(tip,top,2,1,reeds[6]);
+      }
+      if(len>=8&&!rnd(4)){
+        const tip=px+lean,top=py-len-3;
+        line(px,py-2,tip,top,reeds[4]);
+        if(dusk||dry){
+          box(tip-2,top,4,2,reeds[5]);
+          box(tip-1,top-1,2,2,reeds[6]);
+        }else{
+          box(tip,top,2,4,frost?reeds[5]:'#aa8652');
+          box(tip,top,2,2,reeds[6]);
+        }
+        if(!rnd(3))flowers.push([tip,top]);
+      }
+    }
+    // Tufts spread into the surrounding turf, with gaps left between them.
+    for(let i=0;i<(w+h)*.43;i++){
+      const t=i*2.4,dx=Math.cos(t),dy=Math.sin(t);
+      const u=Math.round(w*.5+(w*.5+rnd(18)-6)*dx);
+      const v=Math.round(h*.5+(h*.5+rnd(18)-6)*dy);
+      if(Math.abs(boundary(u,v))>9)continue;
+      const px=x+u,py=y+v;
+      for(let j=0;j<6;j++){
+        box(px+rnd(13)-6,py+rnd(7)-3,2+rnd(4),1+rnd(2),reeds[2+rnd(4)]+'82');
+      }
+      if(!rnd(3)){
+        for(let j=-1;j<=1;j++){
+          line(px+j,py,px+j*3,py-3-rnd(5),reeds[2+rnd(3)]);
+          box(px+j*3,py-4,1,2,reeds[5]);
+        }
+      }
+    }
+  }
+  function bog({x,y,w,h},mission,art,rnd){
+    const {box,oval}=art;
+    const p=colors(silt[mission]),edge=edgeProfile(w,h,rnd);
+    for(let j=-12;j<h+14;j+=2){
+      for(let i=-12;i<w+14;){
+        const width=3+rnd(6),d=edge(i,j)+rnd(4)-2;
+        if(d>9)box(x+i,y+j,width,2,p[2+rnd(2)]+(d>16?'ff':'c8'));
+        else if(d>-6)box(x+i,y+j,width,2,p[1+rnd(3)]+(d<0?'40':d<5?'73':'98'));
+        i+=width;
+      }
+    }
+    for(let i=0;i<w*h/22;i++){
+      const u=rnd(w),v=rnd(h),d=edge(u,v);
+      if(d<-3)continue;
+      if(d<8&&!rnd(2)){
+        oval(x+u,y+v,3+rnd(3),2,p[0]+'ab');
+        box(x+u-2,y+v-1,5,2,p[3]);box(x+u-1,y+v-2,3,1,p[5]);
+      }else box(x+u,y+v,1+rnd(6),1+rnd(2),p[1+rnd(5)]+'b0');
+    }
+    for(let i=0;i<w*h/580;i++){
+      const dx=11+rnd(w-22),dy=7+rnd(h-14);
+      const r=Math.min(7+rnd(12),Math.round(edge(dx,dy))+2),u=x+dx,v=y+dy;
+      if(r<6)continue;
+      oval(u,v,r,5,p[1]);oval(u,v+1,r,4,p[3]);
+      box(u-r+1,v+2,5,1,p[5]);box(u+1,v-1,5,1,p[4]);
+      box(u+1,v+5,r-2,1,p[4]);
+      if(!rnd(3))box(u-r+1,v+2,3,1,p[6]);
+    }
+  }
+  function build(a,mission,overlay=false,output=null){
     const large=a.width>600||a.height>400;
-    const bg=surface(a.width||600,a.height||400),c=bg.getContext('2d');
-    const buffer=large?raster(c,bg.width,bg.height):null;
+    const bg=output||surface(a.width||600,a.height||400),c=bg.getContext('2d');
+    const buffer=large&&!overlay?raster(c,bg.width,bg.height):null;
     const art=painter(c,buffer);
     const {box,line,oval,poly,glow}=art;
     const theme=themes[mission],floor=colors(theme.floor),s=colors(theme.rock);
@@ -428,10 +560,9 @@ const ArenaArt=(()=>{
         flames.push([x,y-h-6]);
       }
     }
-    function fort(x,y,w,h){
+    function fort(x,y,w,h,style=rnd(4)){
       const left=x+9,right=x+w-9,end=y+h-3;
       const cx=x+Math.floor(w/2),cy=y+Math.floor(h/2);
-      const style=rnd(4);
       // A dark foot and capstones keep the collision boundary legible even
       // when foliage or a roof overlaps the top course of masonry.
       box(x+1,y+h-4,w-2,4,s[0]);
@@ -534,9 +665,10 @@ const ArenaArt=(()=>{
       }
       for(let i=0;i<w;i+=7)if(!rnd(4))grass(x+i,end+3,leaf,8);
     }
-    if(large){
-      region(a,mission,art,{rnd,stone,grass,bush,plinth,banner,ripples});
-    }else courtyard();
+    if(!overlay){
+      if(large)region(a,mission,art,{rnd,stone,grass,bush,plinth,banner,ripples});
+      else courtyard();
+    }
     function courtyard(){
     // The perimeter lies outside the playable stone platform.
     box(0,0,600,400,s[0]);
@@ -667,52 +799,9 @@ const ArenaArt=(()=>{
       box(18,371-i,564,1,'rgba(12,10,27,'+(.25-i*.018)+')');
     }
     }
-    // The two passable surfaces keep a broken but clearly rectangular rim.
-    for(const {x,y,w,h} of a.mud||[]){
-      box(x,y,w,h,'#39202c');
-      box(x+1,y+1,w-2,h-2,'#b06b42');
-      box(x+2,y+3,w-4,h-5,'#674237');
-      for(let i=0;i<w*h/30;i++){
-        const u=x+4+rnd(w-9),v=y+4+rnd(h-7);
-        box(u,v,1+rnd(6),1+rnd(2),['#492935','#804b38','#945333','#ac693a'][rnd(4)]);
-      }
-      for(let i=0;i<6;i++){
-        const r=5+rnd(10),u=x+16+rnd(w-32),v=y+8+rnd(h-16);
-        oval(u,v,r,5,'#452332');oval(u,v+1,r,4,'#884d33');
-        box(u-r+1,v+2,5,1,'#dfa259');box(u+1,v-1,5,1,'#b16a34');
-        box(u+1,v+5,r-2,1,'#ba783a');
-      }
-      function clod(u,v){
-        oval(u,v,3+rnd(3),2,'#402330');box(u-2,v-1,6,2,'#8d5537');box(u-1,v-2,4,1,'#ce8f48');
-      }
-      for(let i=0;i<w;i+=4)for(const v of [y,y+h-2]){
-        if(!rnd(4))clod(x+i,v);else box(x+i,v-1+rnd(4),3,2,'#8d5537');
-      }
-      for(let i=0;i<h;i+=4)for(const u of [x,x+w-1]){
-        if(!rnd(4))clod(u,y+i);else box(u+rnd(5)-2,y+i,2,4,'#a2623a');
-      }
-    }
-    const reeds=colors('102029 142e2c 204b37 377443 659843 a9be55');
-    for(const {x,y,w,h} of a.cover||[]){
-      box(x,y,w,h,reeds[1]);box(x+2,y+1,w-4,h-4,reeds[2]);
-      for(let j=6;j<h+3;j+=6)for(let i=3;i<w;i+=8){
-        const u=x+i+rnd(3),v=y+j-rnd(3);
-        oval(u,v-1,5,2,reeds[1]);
-        const len=5+rnd(7);
-        const tone=rnd(2)?3:2;
-        poly(reeds[tone],u-5,v,u-7,v-6,u-2,v-3,u-2,v-len,u+1,v-5,u+5,v-9,u+3,v);
-        line(u,v-1,u+3,v-7,reeds[tone+1]);
-        line(u-2,v-4,u-3,v-len,reeds[tone+1]);
-        if(!rnd(5)){
-          const dx=rnd(5)-2;
-          line(u,v-2,u+dx,v-10,reeds[4]);
-          box(u+dx,v-12,2,4,rnd(2)?'#c59351':'#c8cd6f');
-          box(u+dx,v-12,1,2,'#ffdea0');
-          if(!rnd(3))flowers.push([u+dx,v-12]);
-        }
-      }
-    }
-    for(const {x,y,w,h} of a.blocks||[]){
+    for(const patch of a.mud||[])bog(patch,mission,art,rnd);
+    for(const patch of a.cover||[])thicket(patch,mission,art,rnd,flowers);
+    for(const {x,y,w,h,style} of a.blocks||[]){
       box(x+4,y+6,w+3,h,'#0b0b2288');box(x+2,y+2,w+2,h+1,'#1111267f');
       box(x-1,y-1,w+2,h+2,s[0]);
       if(large)box(x+7,y+8,w,h,'#110d2933');
@@ -745,9 +834,9 @@ const ArenaArt=(()=>{
         if(!rnd(4))grass(x+i,y+h,leaf,5);
       }
       for(const u of [x+3,x+w-5])if(rnd(3))bush(u,y+3,6+rnd(3));
-      if(large)fort(x,y,w,h);
+      if(large)fort(x,y,w,h,style);
     }
-    if(large)buffer.finish();
+    buffer?.finish();
     return {bg,flames,flowers,light,ripples,falls};
   }
   // Keep one 2400 × 1600 backing store (14.65 MiB) plus the four small board
@@ -1141,5 +1230,6 @@ const ArenaArt=(()=>{
     c.drawImage(sprites.get(key),-40,-64+hover);
     c.restore();
   }
+  if(typeof module!=='undefined')module.exports={build};
   return {draw,monster};
 })();

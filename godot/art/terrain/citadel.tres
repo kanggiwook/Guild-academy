@@ -1,0 +1,69 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Texture2D" path="res://art/terrain/citadel.png" id="1_floor"]
+[ext_resource type="Texture2D" path="res://art/terrain/citadel_tiles.png" id="2_tiles"]
+
+[resource]
+metadata/floor = ExtResource("1_floor")
+metadata/atlas = ExtResource("2_tiles")
+metadata/ground = {"size": Vector2(2400, 1600), "flames": PackedVector2Array(45, 6, 155, 6, 265, 6, 375, 6, 485, 6, 595, 6, 705, 6, 815, 6, 925, 6, 1035, 6, 1145, 6, 1255, 6, 1365, 6, 1475, 6, 1585, 6, 1695, 6, 1805, 6, 1915, 6, 2025, 6, 2135, 6, 2245, 6, 2355, 6)}
+metadata/blocks = [
+{"source": Rect2(50, 27, 124, 125), "bounds": Rect2(22, 37, 80, 80), "flames": PackedVector2Array(9, -3, 71, -3)},
+{"source": Rect2(254, 27, 164, 125), "bounds": Rect2(22, 37, 120, 80), "flames": PackedVector2Array(9, -3, 111, -3)},
+{"source": Rect2(458, 27, 204, 125), "bounds": Rect2(22, 37, 160, 80), "flames": PackedVector2Array(9, -3, 151, -3)},
+{"source": Rect2(722, 7, 124, 165), "bounds": Rect2(22, 37, 80, 120), "flames": PackedVector2Array(9, -3, 71, -3)},
+{"source": Rect2(926, 7, 164, 165), "bounds": Rect2(22, 37, 120, 120), "flames": PackedVector2Array(9, -3, 111, -3)},
+{"source": Rect2(1130, 7, 204, 165), "bounds": Rect2(22, 37, 160, 120), "flames": PackedVector2Array(9, -3, 151, -3)},
+{"source": Rect2(50, 235, 124, 125), "bounds": Rect2(22, 37, 80, 80), "flames": PackedVector2Array(9, -3, 71, -3)},
+{"source": Rect2(254, 235, 164, 125), "bounds": Rect2(22, 37, 120, 80), "flames": PackedVector2Array(9, -3, 111, -3)},
+{"source": Rect2(458, 235, 204, 125), "bounds": Rect2(22, 37, 160, 80), "flames": PackedVector2Array(9, -3, 151, -3)},
+{"source": Rect2(722, 215, 124, 165), "bounds": Rect2(22, 37, 80, 120), "flames": PackedVector2Array(9, -3, 71, -3)},
+{"source": Rect2(926, 215, 164, 165), "bounds": Rect2(22, 37, 120, 120), "flames": PackedVector2Array(9, -3, 111, -3)},
+{"source": Rect2(1130, 215, 204, 165), "bounds": Rect2(22, 37, 160, 120), "flames": PackedVector2Array(9, -3, 151, -3)},
+{"source": Rect2(50, 443, 124, 125), "bounds": Rect2(22, 37, 80, 80), "flames": PackedVector2Array(9, -3, 71, -3)},
+{"source": Rect2(254, 443, 164, 125), "bounds": Rect2(22, 37, 120, 80), "flames": PackedVector2Array(9, -3, 111, -3)},
+{"source": Rect2(458, 443, 204, 125), "bounds": Rect2(22, 37, 160, 80), "flames": PackedVector2Array(9, -3, 151, -3)},
+{"source": Rect2(722, 423, 124, 165), "bounds": Rect2(22, 37, 80, 120), "flames": PackedVector2Array(9, -3, 71, -3)},
+{"source": Rect2(926, 423, 164, 165), "bounds": Rect2(22, 37, 120, 120), "flames": PackedVector2Array(9, -3, 111, -3)},
+{"source": Rect2(1130, 423, 204, 165), "bounds": Rect2(22, 37, 160, 120), "flames": PackedVector2Array(9, -3, 151, -3)},
+{"source": Rect2(63, 681, 98, 95), "bounds": Rect2(9, 7, 80, 80)},
+{"source": Rect2(264, 681, 143, 95), "bounds": Rect2(12, 7, 120, 80)},
+{"source": Rect2(470, 682, 180, 94), "bounds": Rect2(10, 6, 160, 80)},
+{"source": Rect2(735, 663, 96, 133), "bounds": Rect2(9, 5, 80, 120)},
+{"source": Rect2(938, 660, 140, 136), "bounds": Rect2(10, 8, 120, 120)},
+{"source": Rect2(1142, 662, 179, 134), "bounds": Rect2(10, 6, 160, 120)}
+]
+metadata/mud = [
+{"source": Rect2(60, 890, 110, 98), "bounds": Rect2(12, 6, 80, 80)},
+{"source": Rect2(264, 884, 149, 104), "bounds": Rect2(12, 12, 120, 80)},
+{"source": Rect2(468, 886, 191, 104), "bounds": Rect2(12, 10, 160, 80)},
+{"source": Rect2(732, 864, 112, 146), "bounds": Rect2(12, 12, 80, 120)},
+{"source": Rect2(936, 864, 148, 146), "bounds": Rect2(12, 12, 120, 120)},
+{"source": Rect2(1140, 864, 189, 144), "bounds": Rect2(12, 12, 160, 120)},
+{"source": Rect2(65, 1098, 101, 98), "bounds": Rect2(7, 6, 80, 80)},
+{"source": Rect2(267, 1092, 147, 106), "bounds": Rect2(9, 12, 120, 80)},
+{"source": Rect2(468, 1092, 191, 102), "bounds": Rect2(12, 12, 160, 80)},
+{"source": Rect2(732, 1074, 111, 142), "bounds": Rect2(12, 10, 80, 120)},
+{"source": Rect2(936, 1074, 149, 140), "bounds": Rect2(12, 10, 120, 120)},
+{"source": Rect2(1140, 1072, 189, 146), "bounds": Rect2(12, 12, 160, 120)}
+]
+metadata/cover = [
+{"source": Rect2(60, 1300, 112, 101), "bounds": Rect2(12, 12, 80, 80), "flowers": PackedVector2Array(24, -1, 29, 4, 23, 13, 18, 19, 70, 29)},
+{"source": Rect2(265, 1297, 151, 104), "bounds": Rect2(11, 15, 120, 80), "flowers": PackedVector2Array(77, -9, 10, 11, 97, 21, 40, 51, 59, 55)},
+{"source": Rect2(469, 1299, 186, 106), "bounds": Rect2(11, 13, 160, 80), "flowers": PackedVector2Array(70, -5, 127, -2, 119, 2, 114, 24, 148, 35, 115, 40, 105, 55)},
+{"source": Rect2(731, 1280, 112, 145), "bounds": Rect2(13, 12, 80, 120), "flowers": PackedVector2Array(18, 6, 19, 46, 65, 45, 46, 49, 47, 86)},
+{"source": Rect2(935, 1280, 148, 145), "bounds": Rect2(13, 12, 120, 120), "flowers": PackedVector2Array(15, 35, 19, 36, 53, 90)},
+{"source": Rect2(1141, 1279, 187, 143), "bounds": Rect2(11, 13, 160, 120), "flowers": PackedVector2Array(89, -9, 110, -2, 74, 32, 40, 40, 14, 42, 130, 46, 146, 54, 92, 57, 49, 68, 121, 75, 50, 78)},
+{"source": Rect2(59, 1508, 111, 101), "bounds": Rect2(13, 12, 80, 80), "flowers": PackedVector2Array(19, 40)},
+{"source": Rect2(267, 1509, 151, 99), "bounds": Rect2(9, 11, 120, 80), "flowers": PackedVector2Array(98, 13, 18, 29, 88, 31, 105, 27)},
+{"source": Rect2(470, 1508, 184, 103), "bounds": Rect2(10, 12, 160, 80), "flowers": PackedVector2Array(62, 10, 61, 29, 32, 36, 150, 47, 47, 53)},
+{"source": Rect2(735, 1488, 108, 142), "bounds": Rect2(9, 12, 80, 120), "flowers": PackedVector2Array(47, 6, 27, 35, 34, 49)},
+{"source": Rect2(934, 1490, 151, 144), "bounds": Rect2(14, 10, 120, 120), "flowers": PackedVector2Array(60, 5, 96, 18, 80, 17, 115, 22, 37, 41, 101, 45, 108, 48, 71, 60, 104, 59, 87, 70, 23, 88, 73, 85)},
+{"source": Rect2(1139, 1483, 188, 150), "bounds": Rect2(13, 17, 160, 120), "flowers": PackedVector2Array(89, 16, 113, 23, 106, 26, 148, 36, 28, 45, 140, 49, 28, 46, 61, 62, 54, 74, 118, 65, 130, 65, 42, 85, 48, 83)},
+{"source": Rect2(62, 1717, 103, 99), "bounds": Rect2(10, 11, 80, 80), "flowers": PackedVector2Array(46, 0, 21, 46)},
+{"source": Rect2(265, 1719, 151, 101), "bounds": Rect2(11, 9, 120, 80), "flowers": PackedVector2Array(20, 1, 47, 0, 50, 3, 97, 10, 83, 31, 28, 45)},
+{"source": Rect2(466, 1711, 192, 110), "bounds": Rect2(14, 17, 160, 80), "flowers": PackedVector2Array(49, 2, 75, 28, 46, 30)},
+{"source": Rect2(734, 1700, 110, 138), "bounds": Rect2(10, 8, 80, 120), "flowers": PackedVector2Array(10, 13, 42, 69)},
+{"source": Rect2(934, 1692, 150, 146), "bounds": Rect2(14, 16, 120, 120), "flowers": PackedVector2Array(29, 12, 31, 28, 111, 31, 29, 37)},
+{"source": Rect2(1136, 1698, 191, 140), "bounds": Rect2(16, 10, 160, 120), "flowers": PackedVector2Array(117, 17, 90, 23, 126, 24, 39, 39, 49, 47, 95, 48, 36, 52, 81, 57, 91, 57, 104, 62, 122, 66, 40, 75, 121, 72, 85, 90)}
+]
