@@ -70,7 +70,7 @@ function drawDemo(now){
   const c=canvas.getContext('2d');
   c.imageSmoothingEnabled=false;
   c.drawImage(sprites.canal,92,91,296,108,0,0,296,108);
-  const t=((now-demoStart)%1800)/1000-.45;
+  const t=((now-demoStart)%2000)/1000-.65;
   const {group,fx:id}=preview;
   const weapon=group==='magic'?choice:group;
   const aid=['banner','mend','aegis','haste','riposte'].includes(id);
@@ -92,9 +92,15 @@ function drawDemo(now){
   const focus=['aegis','banner','haste','riposte'].includes(id)?from:to;
   if(id==='riposte')targets=[from];
   if(id==='rush')from.x-=Math.round(52*Math.min(1,Math.max(0,-t*4)));
+  const attack=group==='magic'?Attack.spell(weapon,t*1000):Attack.sample(weapon,t*1000+Attack.flight(weapon,id));
   for(const u of entities){
-    const pose=u===from&&t>-.24&&t<.24?(t<0?6:7):Math.floor(now/350)%2;
-    actor(c,u,weapon,u.id.startsWith('g')?-1:1,pose,false);
+    const pose=u===from&&attack?attack:Math.floor(now/350)%2;
+    const enemy=u.id.startsWith('g');
+    const hit=enemy&&targets.includes(u)&&t>=0&&t<.18;
+    c.save();
+    if(hit)c.translate(Math.round(4*Attack.recoil(t*1000)),0);
+    actor(c,u,weapon,enemy?-1:1,pose,hit&&t<.085);
+    c.restore();
   }
   if(t>=-.28&&t<=.8)Effects.draw(c,preview,from,focus,t,targets);
 }

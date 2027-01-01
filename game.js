@@ -251,7 +251,7 @@ function actor(c,u,weapon,dir,pose,flash){
   const hero=u.id==='leon';
   if(hero){
     c.scale(.5,.5);
-    StudentArt.draw(c,student,weapon,pose);
+    StudentArt.draw(c,student,weapon,pose,settings.effects);
   }else c.drawImage(sprites.actors,pose*80,row*48,80,48,-40,-48,80,48);
   c.restore();
 }
@@ -275,7 +275,8 @@ function field(time){
 }
 function scene(time,frame,idx){
   field(time);
-  const events=battle?.events.filter(e=>e.tick>tick-7&&e.tick<tick+3)||[];
+  const events=battle?.events.filter(e=>e.tick>tick-7&&e.tick<tick+6)||[];
+  const attack=battle&&Attack.active(choice,tick,events,battle.casts,skillById);
   // Offset the origin to keep the entire fight on the stone path.
   ctx.save();ctx.translate(0,-24);
   const get=id=>frame.find(v=>v.id===id);
@@ -284,13 +285,17 @@ function scene(time,frame,idx){
   for(const u of units){
     const {x,y,id}=u;
     const hero=id==='leon',foe=id.startsWith('g');
-    const atk=events.find(e=>e.from===id&&(!e.skill||battle.casts.some(c=>c.skill===e.skill&&c.tick===e.tick))&&Math.abs(e.tick-tick)<2);
-    const hit=events.find(e=>e.to===id&&e.damage>0&&tick>=e.tick&&tick-e.tick<1.3);
+    const atk=hero?attack?.event:events.find(e=>e.from===id&&!e.skill&&Math.abs(e.tick-tick)<2);
+    const hit=events.findLast(e=>e.to===id&&e.damage>0&&tick>=e.tick&&tick-e.tick<1.8);
     const old=prev.find(v=>v.id===id);
     const walking=Math.abs(x-old.x)+Math.abs(y-old.y)>.2;
     const dir=atk&&atk.from!==atk.to?(get(atk.to).x<x?-1:1):Math.abs(x-old.x)>.4?Math.sign(x-old.x):foe?-1:1;
-    const pose=atk?(tick<atk.tick?6:7):walking?2+Math.floor(time/102)%4:Math.floor((time+id.charCodeAt(0)*60)/310)%2;
-    actor(ctx,u,choice,dir,pose,hit);
+    const pose=hero&&attack?attack.pose:atk?(tick<atk.tick?6:7):walking?2+Math.floor(time/102)%4:Math.floor((time+id.charCodeAt(0)*60)/310)%2;
+    const recoil=hit?Attack.recoil((tick-hit.tick)*100)*Math.sign(x-get(hit.from).x):0;
+    ctx.save();
+    ctx.translate(Math.round(4*recoil),-Math.round(Math.abs(recoil)));
+    actor(ctx,u,choice,dir,pose,hit&&tick-hit.tick<.85);
+    ctx.restore();
     const color=foe?'#ff635e':hero?'#ffda68':'#5ce3b0';
     const width=hero?36:30;
     rect(x-width/2-1,y+2,width+2,5,'#101022');
@@ -321,7 +326,7 @@ function scene(time,frame,idx){
     Effects.draw(ctx,skill,get(cast.from),support?targets[0]:get(cast.to),age,targets);
   }
   for(const e of events){
-    if(e.skill)continue;
+    if(e.skill||e.tick-tick>3)continue;
     const a=get(e.from),b=get(e.to),p=tick-e.tick;
     const color=e.from.startsWith('g')?'#ff8359':'#ffdf80';
     const shot=e.from==='g2'||(e.from==='leon'&&choice==='bow');
@@ -330,9 +335,14 @@ function scene(time,frame,idx){
     ctx.rotate(Math.atan2(b.y-a.y,b.x-a.x));
     const distance=Math.hypot(a.x-b.x,a.y-b.y);
     if(shot && p<0){
-      const x=distance*(p+3)/3;
-      rect(x-13,0,13,1,color);
-      rect(x-3,-1,4,3,'#fff8c8');
+      const archer=e.from==='leon';
+      const travel=archer?Attack.flight('bow')/100:3;
+      if(p>=-travel){
+        const start=archer?Math.min(distance*.7,32):0;
+        const x=start+(distance-start)*(p+travel)/travel;
+        rect(x-13,0,13,1,color);
+        rect(x-3,-1,4,3,'#fff8c8');
+      }
     }else if(!shot && p>=-1.3 && p<2){
       const sweep=e.from==='g1'||e.from==='g3'||(e.from==='leon'&&choice==='sword');
       const r=Math.max(5,distance*.9);

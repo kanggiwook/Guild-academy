@@ -158,8 +158,9 @@ const Effects = (() => {
     function arrow(X,Y,dt,curve=0,offset=0) {
       if(dt<-.27 || dt>.16) return;
       const u=clamp(1+dt/.27), z=dt>0?1-dt/.16:1;
-      const px=sx+(X-sx)*u, py=sy+(Y-sy)*u-curve*sin(u*PI)+offset;
-      const a=Math.atan2(Y-sy-curve*PI*cos(u*PI),X-sx);
+      const start=sx+Math.sign(X-sx)*Math.min(27,Math.abs(X-sx)*.6);
+      const px=start+(X-start)*u, py=sy+(Y-sy)*u-curve*sin(u*PI)+offset;
+      const a=Math.atan2(Y-sy-curve*PI*cos(u*PI),X-start);
       ray(px,py,a,Math.min(42,Math.hypot(X-sx,Y-sy)*u)*z,5*z);
       for(const sign of [-1,1]) line(px,py,px-7*cos(a+.55*sign),py-7*sin(a+.55*sign),2*z,2);
     }

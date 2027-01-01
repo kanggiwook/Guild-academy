@@ -2,7 +2,7 @@
 const rosterReady=Promise.all([sprites.armory,sprites.students].map(img=>img.decode()));
 function figure({id,look},weapon=''){
   const style=look?[id,look.head,look.body,look.colors,look.gear].join(','):id;
-  return '<canvas aria-hidden="true" width="'+(weapon?124:96)+'" height="'+(weapon?108:96)+'" class="'+
+  return '<canvas aria-hidden="true" width="'+(weapon?142:96)+'" height="'+(weapon?116:96)+'" class="'+
     (weapon?'equippedArt':'face')+'" data-figure="'+style+'" data-gear="'+weapon+'"></canvas>';
 }
 function paintFigures(){
@@ -10,7 +10,7 @@ function paintFigures(){
     for(const canvas of document.querySelectorAll('[data-figure]')){
       const {figure,gear}=canvas.dataset;
       const c=canvas.getContext('2d');
-      c.translate(gear?56:48,canvas.height-(gear?5:2));
+      c.translate(gear?56:48,canvas.height-(gear?9:2));
       const [id,head,body,colors,weaponSkin]=figure.split(',').map(Number);
       StudentArt.draw(c,{id,look:colors?{head,body,colors,gear:weaponSkin}:null},gear);
       canvas.removeAttribute('data-figure');
@@ -64,8 +64,8 @@ function gallery(id){
 function drawGallery(now){
   const {id,weapon,action}=showcase;
   const c=$('#mannequin').getContext('2d');
-  const step=Math.floor(now/125);
-  const pose=action==='run'?2+step%4:action==='attack'?[0,6,6,7,7,0,0,1][step%8]:Math.floor(now/420)%2;
+  const step=Math.floor(now/105);
+  const pose=action==='run'?2+step%4:action==='attack'?Attack.sample(weapon,now%1440-580):Math.floor(now/420)%2;
   c.clearRect(0,0,200,132);
   c.save();c.translate(90,115);StudentArt.draw(c,applicants[id],weapon,pose);c.restore();
 }

@@ -5,7 +5,7 @@ const { writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const assert = require('node:assert/strict');
 const W=160, H=112;
-const atlas = new PNG({ width:8*W, height:3*H });
+const atlas = new PNG({ width:8*W, height:4*H });
 const ink=0x190f24, white=0xfffff8;
 const gold=[0x683036,0xad5324,0xef8e2b,0xffc558,0xfff2a5];
 const wood=[0x402036,0x683039,0x984834,0xc87542,0xffb060];
@@ -320,14 +320,15 @@ function spear() {
     gem(111,56,3);
   }
 }
-function bow() {
+function bow(drawn=false) {
   const [d,m,b,h,f]=blade;
   const woodBow=index===0;
   // String endpoints align with the nocks. Arrows belong to the animation.
   const notch=[57,53,54,55,52,52,54,52][index];
   const nockY=[22,21,22,22,21,22,22,21][index];
-  box(0x4c3648,notch-1,nockY,notch-1,H-nockY);
-  box(0xf9dfb6,notch,nockY,notch,H-nockY);
+  const center=drawn?38:notch;
+  line(0x4c3648,notch-1,nockY,center-1,52,notch-1,H-nockY);
+  line(0xf9dfb6,notch,nockY,center,52,notch,H-nockY);
   for(const sign of [-1,1]) {
     const y=height=>56+sign*height;
     function local(fn,c,...points) {
@@ -429,7 +430,7 @@ function bow() {
     line(leather[3],79,j-1,81,j);
   }
 }
-for(const [row,render] of [sword,spear,bow].entries()) {
+for(const [row,render] of [sword,spear,bow,()=>bow(true)].entries()) {
   for(index=0;index<8;index++) {
     cell=new Uint32Array(W*H);
     [blade,trim,shaft]=themes[index];
