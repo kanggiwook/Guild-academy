@@ -156,7 +156,7 @@ func legacy():
 		for key in ["chronicle","research","ultimate"]: p.erase(key)
 	var other=School.new()
 	check(s.save_game(save) and other.resume(save),"legacy v10")
-	check(other.g.version==13 and other.g.guides.is_empty() and other.g.group[0].chronicle.totals.is_empty(),"upgrade")
+	check(other.g.version==15 and other.g.guides.is_empty() and other.g.group[0].chronicle.totals.is_empty(),"upgrade")
 	check(other.g.group[0].decks==s.g.group[0].decks,"preserve original skills")
 
 func edit_and_resume():

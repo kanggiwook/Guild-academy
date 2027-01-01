@@ -1,4 +1,4 @@
-extends "res://dashboard.gd"
+extends "res://counsel.gd"
 
 func school_header(text):
 	header(text,"%s 학기    /    %02d주 · 52주"%[["봄","여름","가을","겨울"][mini(3,int((g.week-1)/13.0))],mini(g.week,52)])
@@ -21,8 +21,8 @@ func manage_student():
 	var p=g.group[who]
 	school_header("학생 관리")
 	student_tabs()
-	btn(838,136,178,96,"시설 관리",func(): go("buildings"))
-	btn(1028,136,178,96,"세계 · 졸업생",func(): go("archive"))
+	btn(838,136,178,96,"4주 시간표",func(): go("pattern"))
+	btn(1028,136,178,96,"학생 상담",func(): go("counsel"))
 	btn(1218,136,186,96,"길드 의뢰",func(): go("guild"),-1 if exam else 2,21)
 	box(36,255,493,538)
 	label(59,273,p.name,25,GOLD,-1,0,true)
@@ -91,7 +91,7 @@ func manage_student():
 	btn(548,818,255,60,research_banner(p),func(): go("research"),3,16)
 	btn(815,818,223,60,"기록 보기",func(): archive_tab=1; go("archive"))
 	btn(1055,818,349,60,"분기 실습 출전" if exam else "이번 주 진행    >",func():
-		if exam: go("start_battle")
+		if exam: go("prepare")
 		else:
 			s.advance()
 			home()
@@ -281,7 +281,8 @@ func archive():
 			hero(row.p,84,y+57,1.1)
 			label(145,y+16,row.p.name,19,GOLD)
 			label(364,y+17,S.PATHS.get(row.path,"자유 모험가"),18,BLUE)
-			label(621,y+16,row.history[0],17)
+			label(621,y+16,row.history[0],17,WHITE,420)
+			label(1050,y+16,"희망  "+S.PATHS[S.Advising.career(row.p)]+"   ·   신뢰 %d"%row.p.advice.trust,16,MINT,330,2)
 			btn(1216,y+10,161,43,"활동 이력",func(): pick=page*6+i; mode="alumnus")
 	pages(36,831,260,maxi(1,ceili(items.size()/6.0)))
 	btn(1133,818,270,57,"원장실",func(): home(),3)
@@ -333,6 +334,7 @@ func graduation():
 	center(36,492,530,p.name,34,GOLD,true)
 	center(36,558,530,"%s 숙련 %.1f    ·    기술 %d개"%[S.WEAPONS[p.weapon],p.levels[p.weapon],p.known.size()],19)
 	center(36,620,530,"종합 점수 %d    /    재능   "%p.merit+p.talent,19,MINT)
+	center(36,680,530,"희망  "+S.PATHS[S.Advising.career(p)]+"   ·   신뢰 %d"%p.advice.trust,19,BLUE)
 	center(36,745,530,"%d번째 졸업생   /   3"%(g.paths.size()+1),17,FAINT)
 	label(617,177,"독립 아카데미" if g.quota>=4 else "왕립 길드 우선권    %d / 4"%g.quota,27,GOLD)
 	label(617,241,"독립 전에는 성적 상위 두 명과 왕립 길드가 우선 계약합니다.",18,FAINT)

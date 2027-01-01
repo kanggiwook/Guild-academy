@@ -228,7 +228,7 @@ func title():
 		else: info("불러올 수 있는 저장 기록이 없습니다"),0 if has_save else -1,21)
 	btn(88,653,353,60,"환경 설정",func(): settings_return="title"; go("settings"),0,21)
 	if touch_ui: label(88,753,"두 손가락으로 화면 확대   ·   한 손가락으로 이동",21,MINT)
-	label(88,818,"GODOT EDITION     /     v0.14.0",15,FAINT)
+	label(88,818,"GODOT EDITION     /     v0.15.0",15,FAINT)
 	if mode in ["settings","confirm"]:
 		buttons.clear()
 		draw_rect(Rect2(0,0,1440,900),Color(0.02,0.04,0.09,0.79))
@@ -260,7 +260,7 @@ func back_screen():
 func header(title_text,caption):
 	draw_rect(Rect2(0,0,1440,900),BG)
 	draw_rect(Rect2(0,0,1440,113),Color("17202b"))
-	var returnable=mode in ["student","guild","archive","skills","buildings","analysis","research","records","evolution","blueprint"]
+	var returnable=mode in ["counsel","pattern","journal","planning","debrief","student","guild","archive","skills","buildings","analysis","research","records","evolution","blueprint"]
 	if returnable:
 		if hotspot(20,18,75,78,back_screen): box(24,21,66,68,TILE,EDGE)
 		glyph("back",56,57,31,MINT)
@@ -271,6 +271,9 @@ func header(title_text,caption):
 	glyph("coin",982,53,20,GOLD)
 	label(790,39,"명성   %d"%g.renown,18,WHITE,133,2)
 	label(945,39,"자금   %d G"%g.gold,18,GOLD,150,2)
+	if mode in ["planning","debrief","result"]:
+		line_at(0,112,1440)
+		return
 	btn(1270,23,134,65,"저장",func():
 		if commit(): info("현재 진행을 저장했습니다"),0,16)
 	btn(1114,23,145,65,"시작 화면",func():

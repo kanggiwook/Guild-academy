@@ -2,6 +2,7 @@ extends RefCounted
 
 const Affinity = preload("res://affinity.gd")
 const Modules = preload("res://modules.gd")
+const Advising = preload("res://advising.gd")
 const Research = preload("res://research.gd")
 const Loadout = preload("res://loadout.gd")
 const WEAPONS = {"sword":"검", "spear":"창", "bow":"활", "dagger":"단검", "axe":"도끼", "hammer":"망치", "shield":"방패", "staff":"지팡이"}
@@ -15,8 +16,8 @@ const TACTICS = {"adaptive":"균형", "flank":"측면 돌파", "kite":"거리 �
 const PATHS = {"royal":"왕립 길드", "north":"북부 길드", "east":"동부 탐사단", "teacher":"아카데미 교관", "hero":"소속 모험가"}
 const JOBS = [["밀수단의 숨은 부두","수문 아래의 울음","무너진 둑길"],["빛바랜 석판","묻힌 제단","발굴대의 실종"],["봉화대 탈환","눈보라 속 발자국","빙벽의 동굴"],["방벽 재건","황혼의 초소","고성의 지하실"]]
 const VETS = [["에르만","shield",139,"hold"],["리엔","bow",140,"kite"],["이리스","staff",141,"adaptive"],["표르","axe",142,"flank"]]
-const SAVE_PATH = "user://guild_13.save"
-const SAVES = [SAVE_PATH,"user://guild_12.save","user://guild_11.save","user://guild_10.save","user://guild_09.save"]
+const SAVE_PATH = "user://guild_15.save"
+const SAVES = [SAVE_PATH,"user://guild_13.save","user://guild_12.save","user://guild_11.save","user://guild_10.save","user://guild_09.save"]
 
 static func has_save_file():
 	return SAVES.any(func(path):return FileAccess.file_exists(path))
@@ -50,7 +51,7 @@ func resume(path=SAVE_PATH):
 	var file = FileAccess.open(path, FileAccess.READ)
 	if not file: return false
 	var data = file.get_var()
-	if not data is Dictionary or data.get("version") not in [9,10,11,12,13]: return false
+	if not data is Dictionary or data.get("version") not in [9,10,11,12,13,15]: return false
 	var people=data.roster+data.group
 	for item in data.alumni: people.append(item.p)
 	for offer in data.offers+[data.trip]:
@@ -64,7 +65,8 @@ func resume(path=SAVE_PATH):
 		Affinity.initialise(p,data.seed)
 		Research.upgrade(p)
 		if p not in data.group: auto_evolve(p)
-	data.version=13
+	for p in people: Advising.initialise(p)
+	data.version=15
 	g = data
 	return true
 
@@ -78,7 +80,7 @@ func shuffle_copy(list):
 	return values
 
 func new_game(seed_value):
-	g = {"version":13,"guides":{},"seed":seed_value,"year":1,"week":1,"gold":300,"renown":0,"quota":0,"group":[],"roster":[],"alumni":[],"world":[1,2,2,3],"trade":[50,50,50,50],"trust":[50,50,50,50],"pending":{},"used":[],"log":[],"build":[0,0,0],"event":{},"trip":{},"selected":[],"attempt":0,"offers":[],"paths":[]}
+	g = {"version":15,"guides":{},"seed":seed_value,"year":1,"week":1,"gold":300,"renown":0,"quota":0,"group":[],"roster":[],"alumni":[],"world":[1,2,2,3],"trade":[50,50,50,50],"trust":[50,50,50,50],"pending":{},"used":[],"log":[],"build":[0,0,0],"event":{},"trip":{},"selected":[],"attempt":0,"offers":[],"paths":[]}
 	intake()
 
 func intake():
@@ -107,6 +109,7 @@ func intake():
 		for s in skills.values():
 			if s.basic and s.group == p.weapon: learn(p,s)
 		Research.initialise(p,g.seed)
+		Advising.initialise(p)
 		Affinity.initialise(p,g.seed)
 		schedule(p,"balanced")
 		p.trend=[p.levels.duplicate()]
@@ -266,10 +269,13 @@ func advance(field_ids=[],win=true):
 	notes=[]
 	rng.seed = g.seed+g.year*1327+g.week*511
 	for p in g.group:
+		var previous = {"known":p.known.size(),"levels":p.levels.duplicate(),"stats":p.stats.duplicate(),
+			"fatigue":p.fatigue,"mana":p.mana,"injury":p.injury}
 		if p.id in field_ids:
 			study(p,p.weapon,true)
 			if not win: p.fatigue=mini(100,p.fatigue+10)
 		else: study(p,p.plan[g.week-1])
+		_record_lesson(p,previous,p.id in field_ids,win)
 		p.trend.append(p.levels.duplicate())
 	progress_research(field_ids)
 	for i in 4:
@@ -308,6 +314,7 @@ func advance(field_ids=[],win=true):
 		g.used.append(g.event.id)
 	for msg in notes: log_entry(msg)
 	g.week+=1
+	for msg in Advising.weekly(g,skills): log_entry(msg)
 	if g.week==53:
 		for p in g.group:
 			p.merit+=roundi(p.levels.values().max()*3+p.mana)
@@ -358,7 +365,7 @@ func party_member(p,vet=false):
 	var stats = p.stats.duplicate()
 	var penalty = int(p.fatigue/40.0)+maxi(0,g.trip.get("wounds",{}).get(p.id,0)-g.trip.get("rest",0))
 	for k in stats: stats[k]=clampi(stats[k]+g.attempt*3-penalty,1,20)
-	return {"id":p.id,"name":p.name,"weapon":p.weapon,"ultimate":p.ultimate,"stats":stats,"mastery":p.levels[p.weapon]+g.attempt*8,"veteran":vet,"skills":active,"passive":p.passive,"tactic":p.tactic,"face":p.face}
+	return {"id":p.id,"name":p.name,"slot":p.get("slot",-1),"order":p.get("order","auto"),"weapon":p.weapon,"ultimate":p.ultimate,"stats":stats,"mastery":p.levels[p.weapon]+g.attempt*8,"veteran":vet,"skills":active,"passive":p.passive,"tactic":p.tactic,"face":p.face}
 
 func party():
 	var party_list = []
@@ -374,6 +381,9 @@ func party():
 			party_list.append(party_member(mentor,true))
 		else:
 			party_list.append(veteran(g.trip.v))
+		party_list.back().slot=g.trip.get("escort_slot",-1)
+		party_list.back().order=g.trip.get("escort_order","auto")
+		party_list.back().tactic=g.trip.get("escort_tactic",party_list.back().tactic)
 	return party_list
 
 func encounter():
@@ -383,11 +393,24 @@ func encounter():
 	var q = int(g.week/13.0)-1
 	return [g.seed+g.year*712+q,party(),AREAS.keys()[q],q+1,q==3,true]
 
+func reward_parts(t):
+	var r=AREAS.keys().find(t.area)
+	var danger=g.world[r]*4
+	var economy=roundi((g.trade[r]+g.trust[r]-100)*0.22)
+	return [t.pay-danger-economy,danger,economy]
+
+func treasure():
+	return 10+(g.trip.seed+g.trip.room*29)%26
+
 func room_action(action):
 	var t = g.trip
 	if action not in t.rooms[t.room]: return
-	if action=="야영": t.rest+=2
-	elif action=="보물": t.loot+=10+(t.seed+t.room*29)%26
+	if action=="야영":
+		for id in t.wounds:
+			t.wounds[id]=maxi(0,t.wounds[id]-t.rest-2)
+		t.rest=0
+		t.scouted=true
+	elif action=="보물": t.loot+=treasure()
 	else: return
 	t.room+=1
 
@@ -407,6 +430,7 @@ func resolve_battle(success,units):
 		return
 	var t=g.trip
 	if success and t.room<t.rooms.size()-1:
+		t.scouted=false
 		for u in units:
 			if u.side==0 and u.hp<=0: t.wounds[u.id]=t.wounds.get(u.id,0)+2
 		t.room+=1
@@ -468,6 +492,7 @@ func record_encounter(success,units):
 			else:
 				Research.Invention.diversify(person.research,g.group.filter(func(other):return other.id!=person.id))
 				log_entry(person.name+"  ·  고유기 연구에 대한 영감을 얻었다.")
+	for msg in Advising.combat(g,units,success): log_entry(msg)
 
 func auto_evolve(p):
 	while p.has("growth") and p.growth.pending:
@@ -544,3 +569,67 @@ func craft(p):
 	created.creator=p.name
 	created.auto_name=created.name
 	return created
+
+# Students from older saves start here. Their plans are editable and cannot
+# reconstruct past expeditions, injuries or the weapon chosen by a trial.
+func _record_lesson(p,previous,field,win):
+	var course = p.weapon if field else p.plan[g.week-1]
+	if previous.injury: course="rest"
+	var gains = {}
+	for w in WEAPONS:
+		var delta = snappedf(p.levels[w]-previous.levels[w],0.1)
+		if delta>0:
+			gains[WEAPONS[w]]=delta
+			if course=="trial": course=w
+	for key in STATS:
+		if p.stats[key]>previous.stats[key]: gains[key]=p.stats[key]-previous.stats[key]
+	if p.mana>previous.mana: gains["마력"]=snappedf(p.mana-previous.mana,0.1)
+	if not p.has("studies"): p.studies=[]
+	p.studies.append({"week":g.week,"year":g.year,"planned":p.plan[g.week-1],"course":course,
+		"field":field,"exam":g.week%13==0,"win":win if field else false,
+		"recovering":previous.injury>0,"injured":p.injury>0,"gains":gains,
+		"fatigue":p.fatigue-previous.fatigue,"learned":p.known.slice(previous.known)})
+
+# All public week numbers here are one-based. Exams consume neither a
+# template position nor an entry in the resulting schedule.
+func teaching_weeks(first):
+	var weeks=[]
+	for n in range(maxi(first,g.week),53):
+		if n%13: weeks.append(n)
+	return weeks
+
+func copy_cycle(person,first):
+	var cycle=[]
+	for n in teaching_weeks(first).slice(0,4):
+		cycle.append(person.plan[n-1])
+	while cycle.size()<4: cycle.append("rest")
+	return cycle
+
+func preview_cycle(source,targets,cycle,first,span):
+	if g.trip or g.event or not g.group or source<0 or source>=g.group.size(): return []
+	if not targets or cycle.size()!=4 or span not in ["once","term","year"]: return []
+	for course in cycle:
+		if course not in WEAPONS and course not in COURSES: return []
+	for index in targets:
+		if index<0 or index>=g.group.size() or targets.count(index)!=1: return []
+	var weeks=teaching_weeks(first)
+	var result=[]
+	for i in weeks.size():
+		var n=weeks[i]
+		if span=="once" and i==4: break
+		if span=="term" and n>ceili(weeks.front()/13.0)*13: break
+		var course=cycle[i%4]
+		var rows=[]
+		for index in targets:
+			var p=g.group[index]
+			var copy=p.weapon if course==g.group[source].weapon else course
+			rows.append({"id":p.id,"index":index,"before":p.plan[n-1],"course":copy})
+		result.append({"week":n,"rows":rows})
+	return result
+
+func apply_cycle(source,targets,cycle,first,span,preview):
+	if not preview or preview_cycle(source,targets,cycle,first,span)!=preview: return false
+	for entry in preview:
+		for row in entry.rows:
+			g.group[row.index].plan[entry.week-1]=row.course
+	return true

@@ -8,7 +8,7 @@ func floor_image(area):
 
 const LINKS=[
 	["office","원장실"],["student","학생 관리"],["schedule","주간 수업"],["guild","길드 의뢰"],["building","시설 관리"],
-	["stats","성장 분석"],["research","고유기 연구"],["alumni","세계와 졸업생"],["log","활동 기록"],["settings","환경 설정"]]
+	["stats","성장 분석"],["research","고유기 연구"],["alumni","세계와 졸업생"],["log","활동 기록"],["counsel","학생 상담"],["settings","환경 설정"]]
 const GRAPH=[MINT,BLUE,Color("c49cff")]
 const RADAR=["근력","민첩","지구력","정밀","방어","집중"]
 const SHORTCUTS=["weapon","body","drill","control","spirit","rest"]
@@ -35,9 +35,12 @@ func navigate(key):
 			else: go("guild")
 		_: go(key)
 
+func waiting_list():
+	return g.group.filter(func(p): return S.Advising.pending(p)).size()
+
 func next_week():
 	if g.week%13==0:
-		go("start_battle")
+		go("prepare")
 		return
 	s.advance()
 	home()
@@ -60,14 +63,15 @@ func office():
 	label(32,118,"학원 운영",15,FAINT)
 	label(32,442,"분석 · 기록",15,FAINT)
 	for i in LINKS.size():
-		var y=818 if i==9 else (154+i*52 if i<5 else 480+(i-5)*52)
+		var y=818 if i==10 else (154+i*52 if i<5 else 480+(i-5)*52)
 		var key=LINKS[i][0]
 		var hot=hotspot(14,y,194,52,func(): navigate(key))
 		var active=i==0
 		var tint=MINT if active else (WHITE if hot else Color("c0d0e1"))
 		if hot or active: box(14,y,194,52,Color("183b3a") if active else TILE,Color.TRANSPARENT)
-		glyph(key,41,y+26,19,tint)
+		glyph("student" if key=="counsel" else key,41,y+26,19,tint)
 		label(67,y+13,LINKS[i][1],17,tint,-1,0,active)
+		if key=="counsel" and waiting_list(): center(157,y+12,45,waiting_list(),18,GOLD,true)
 		if key=="research" and g.group[who].research.get("stage")=="spark":
 			draw_circle(Vector2(190,y+26),4,GOLD)
 	line_at(15,804,192)
@@ -135,16 +139,16 @@ func roster_table():
 		var inspect=hotspot(1024,y,49,65,func(): who=j; go("student"))
 		glyph("chevron",1047,y+32,16,MINT if inspect else WHITE)
 
-func plot(p,x,y,w,h,tint,limit=53):
+func plot(p,x,y,w,h,tint,limit=53,bounds=[]):
 	var samples=p.trend.slice(maxi(0,p.trend.size()-limit)).map(func(t): return t[p.weapon])
 	if samples.size()<2:
 		draw_dashed_line(Vector2(x,y+h*.5),Vector2(x+w,y+h*.5),EDGE,1.5,5)
 		draw_circle(Vector2(x,y+h*.5),3,tint)
 		return
-	var low=samples.min()
-	var span=maxf(0.1,samples.max()-low)
+	var low=samples.min() if not bounds else bounds[0]
+	var span=maxf(0.1,(samples.max() if not bounds else bounds[1])-low)
 	var points=PackedVector2Array()
-	var flat=samples.max()==low
+	var flat=not bounds and samples.max()==low
 	for i in samples.size():
 		var fraction=.5 if flat else (samples[i]-low)/span
 		points.append(Vector2(x+w*float(i)/(samples.size()-1),y+h*(1-fraction)))
@@ -334,7 +338,7 @@ func mobile_office():
 		label(610,614,"보충 훈련  %d회"%g.attempt,23,MINT)
 	btn(24,781,315,94,"고유기 진화" if pupil.get("growth",{}).get("pending",[]) else "고유기 연구",func(): go("research"),0,25)
 	btn(355,781,315,94,"성장 분석",func(): go("analysis"),0,25)
-	btn(686,781,315,94,"활동 기록",func(): navigate("log"),0,25)
+	btn(686,781,315,94,"학생 상담"+("   ·   %d"%waiting_list() if waiting_list() else ""),func(): navigate("counsel"),2 if waiting_list() else 0,25)
 	btn(1017,781,399,94,"출전 전술" if exam else "길드 의뢰",func(): navigate("student" if exam else "guild"),2,26)
 	if drawer:
 		buttons.clear()
@@ -346,15 +350,19 @@ func mobile_office():
 		glyph("close",941,103,38,WHITE)
 		for i in LINKS.size():
 			var x=77+i%2*459
-			var y=177+int(i/2.0)*130
+			var y=166+int(i/2.0)*113
 			var key=LINKS[i][0]
-			hotspot(x,y,430,113,func(): navigate(key))
-			box(x,y,430,113,TILE if i==0 else PANEL,EDGE)
-			glyph(key,x+55,y+57,31,MINT)
-			label(x+105,y+37,LINKS[i][1],27,WHITE)
+			hotspot(x,y,430,102,func(): navigate(key))
+			box(x,y,430,102,TILE if i==0 else PANEL,EDGE)
+			glyph("student" if key=="counsel" else key,x+55,y+51,31,MINT)
+			label(x+105,y+31,LINKS[i][1],27,WHITE)
 
 func analysis():
-	header("성장 분석","무기 숙련도   /   %02d주"%g.week)
+	var points=[]
+	for student in g.group:
+		for row in student.trend: points.append(row[student.weapon])
+	var bounds=[floorf(points.min()),ceilf(points.max())+1]
+	header("성장 분석","주무기 숙련도   /   공통 눈금  %d ~ %d"%bounds)
 	for i in 3:
 		var p=g.group[i]
 		var x=32+464*i
@@ -367,11 +375,14 @@ func analysis():
 		label(x+25,330,"%.1f"%p.levels[p.weapon],34,GRAPH[i],-1,0,true)
 		var change=p.levels[p.weapon]-p.trend[0][p.weapon]
 		label(x+160,343,"기록 후  %+.1f"%change,20,WHITE,252,2)
-		plot(p,x+32,412,379,122,GRAPH[i])
+		plot(p,x+32,412,379,122,GRAPH[i],53,bounds)
 		label(x+29,562,"%02d주"%(g.week+1-p.trend.size()),16,FAINT)
-		label(x+95,562,"다음 주부터 추이를 표시합니다" if p.trend.size()==1 else "현재 %02d주"%g.week,16,FAINT,319,2)
+		var weeks=mini(4,p.trend.size()-1)
+		var growth=p.levels[p.weapon]-p.trend[-1-weeks][p.weapon]
+		label(x+95,562,"다음 주부터 추이를 표시합니다" if not weeks else "최근 %d주  %+.1f"%[weeks,growth],17,FAINT if not weeks else GRAPH[i],319,2)
 		label(x+28,619,"참전 %d회    ·    기술 %d개    ·    마력 %.1f"%[p.chronicle.totals.get("battles",0),p.known.size(),p.mana],18,WHITE)
 		btn(x+22,673,192,67,"속성별 재능",func(): who=i; go("affinity"),3,19)
 		btn(x+228,673,192,67,"전투 기록",func(): who=i; history_page=0; go("records"),0,19)
 	btn(32,794,267,75,"원장실",home,0,21)
+	btn(759,794,303,75,"주별 교육 기록",func(): go("journal"),3,20)
 	btn(1081,794,326,75,g.group[who].name+"  ·  학생 관리",func(): go("student"),1,20)

@@ -1,4 +1,8 @@
-extends "res://field.gd"
+extends "res://tactical_desk.gd"
+
+func go(where):
+	if where in ["pattern","journal"]: reset_term()
+	super.go(where)
 
 func _ready():
 	Engine.max_fps=60
@@ -15,6 +19,10 @@ func _process(dt):
 		g=s.g
 		home()
 		commit()
+	elif mode in ["prepare","retry_plan"]:
+		begin_plan(mode=="retry_plan")
+	elif mode=="start_drill":
+		start_drill()
 	elif mode=="start_battle":
 		start_battle()
 	elif mode=="battle":
@@ -34,6 +42,11 @@ func _draw():
 		"office": office()
 		"student": manage_student()
 		"analysis": analysis()
+		"pattern": pattern()
+		"journal": journal()
+		"counsel": counseling()
+		"planning": planning()
+		"debrief": debrief()
 		"affinity":
 			manage_student()
 			affinity_panel(g.group[who])
@@ -50,7 +63,7 @@ func _draw():
 		"route": route()
 		"battle": hud()
 		"result": report()
-		"start_battle": center(0,399,1440,"전장 정찰 중",24,GOLD)
+		"start_battle","start_drill","prepare","retry_plan": center(0,399,1440,"전장 정찰 중",24,GOLD)
 	if notice_time>0:
 		box(195,98,1050,56,INK,GOLD)
 		center(195,111,1050,notice,18,GOLD)
@@ -66,7 +79,13 @@ func back_screen():
 	match mode:
 		"settings": go(settings_return)
 		"confirm": go("title")
-		"guild","student","analysis","buildings","archive","skills": home()
+		"planning": cancel_plan()
+		"debrief": go("result")
+		"result":
+			if rehearsing: restore_official()
+		"pattern": go("student")
+		"journal": go("analysis")
+		"counsel","guild","student","analysis","buildings","archive","skills": home()
 		"alumnus": mode="archive"
 		"module": mode="skills"
 		"blueprint","evolution": go("research")

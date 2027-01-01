@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Orders = preload("res://orders.gd")
 const Traits = preload("res://traits.gd")
 const Modules = preload("res://modules.gd")
 
@@ -114,12 +115,17 @@ func setup(seed_value: int, party: Array, mission: String, rank: int, boss: bool
 			"boss":boss and i == count-1,"members":[],"last_seen":-100,"last_pos":p,
 			"alerted":false,"patrol_at":0,"visible":false})
 	_build_field(safe)
+	var assigned := Orders.formation(party)
 	var slots := [Vector2(0,-47),Vector2(-71,13),Vector2(0,57),Vector2(65,0)]
 	for i in party.size():
 		var slot: Vector2 = slots[i % slots.size()]
+		if assigned:
+			slot = Orders.offset(assigned[i])
 		if flip_x:
 			slot.x = -slot.x
 		_add_human(party[i], start + slot)
+		if assigned:
+			_allies[i].slot = assigned[i]
 	for pack in packs:
 		_spawn(pack, party.size())
 	if _allies.is_empty():
@@ -221,7 +227,9 @@ func _inside(p: Vector2, areas: Array) -> bool:
 func _unit(id: String, label: String, pos: Vector2, side: int, hp: int) -> Dictionary:
 	var u := {"id":id,"name":label,"pos":pos,"side":side,"hp":hp,"max_hp":hp,
 		"ultimate":{},"ultimate_ready":0,"ultimate_casts":0,"highlight":{},
-		"feats":{"damage":0,"hits":0,"kills":0,"ranged":0,"blocked":0,"blocks":0,"guards":0,
+		"slot":-1,"order":"auto","order_count":0,"order_tick":-1,"order_active":false,
+		"ward_id":"","fell_back":false,"fall_until":0,"fall_goal":pos,
+		"feats":{"taken":0,"damage":0,"hits":0,"kills":0,"ranged":0,"blocked":0,"blocks":0,"guards":0,
 			"assists":0,"rescues":0,"healing":0,"controls":0,"dashes":0,"interrupts":0,"pushes":0,
 			"returns":0,"counters":0,"combos":0,"multi":0,"magic":0,"ultimate":0,"clutch":0,
 			"crowded":0,"desperate":0,"closing":0,"afflicted":0,"fallbacks":0},
@@ -263,6 +271,8 @@ func _add_human(s: Dictionary, pos: Vector2) -> void:
 	u.mastery = mastery
 	u.tactic = str(s.get("tactic","adaptive"))
 	u.veteran = veteran
+	var order := str(s.get("order","auto"))
+	if Orders.LABELS.has(order): u.order = order
 	Traits.setup(u,s)
 	u.max_mana = roundi(70+3*_stat(stats,"마력량"))
 	u.mana = u.max_mana
@@ -596,6 +606,8 @@ func _search() -> void:
 		if a.hp<=0:
 			continue
 		var value: float = a.hp + (55 if a.range<100 else 0) + (35 if a.veteran else 0)
+		if a.slot>=0:
+			value += 10000*(a.slot%3)
 		if value>score:
 			score = value
 			lead = a
@@ -632,6 +644,10 @@ func _search() -> void:
 			slot += 1
 			var side := 0 if slot==3 else 1 if slot==1 else -1
 			goal = lead.pos-forward*(142 if slot==3 else 73)+forward.orthogonal()*side*58
+			if a.slot>=0:
+				var delta := Orders.offset(a.slot)-Orders.offset(lead.slot)
+				var across := forward.orthogonal()*(1 if forward.x<0 else -1)
+				goal = lead.pos+forward*delta.x+across*delta.y
 			if not _open(goal) or (_mission=="canal" and Water.crosses(lead.pos,goal)):
 				goal = lead.pos
 			speed = 14.1
@@ -787,6 +803,7 @@ func _damage(u: Dictionary, t: Dictionary, amount: int, skill: String = "") -> v
 	if t.hp>t.max_hp*0.35:
 		t.rescued = false
 	t.hp -= harm
+	t.feats.taken += harm
 	if t.boss and _rank>=2 and not t.enraged and t.hp>0 and t.hp*2<=t.max_hp:
 		t.enraged = true
 		t.speed *= 1.16
@@ -825,6 +842,7 @@ func _damage(u: Dictionary, t: Dictionary, amount: int, skill: String = "") -> v
 	if t.hp<=0:
 		t.target = ""
 		t.intent = "전투 불능"
+		t.order_active = false
 		t.status = "전투 불능"
 		t.preparing = {}
 		u.kills += 1
@@ -1183,6 +1201,7 @@ func _skill_target(u: Dictionary, skill: Dictionary, focus: Dictionary) -> Dicti
 		return {}
 	var best := -INF
 	for v in _active:
+		if u.order_active and u.order in ["finish","rescue","disrupt"] and v.id!=focus.id: continue
 		if not _matches(u,v,m,false,composed): continue
 		var d: float = u.pos.distance_to(v.pos)
 		var score: float = -d
@@ -1351,7 +1370,19 @@ func _activate(u:Dictionary, t:Dictionary, focus:Dictionary, skill:Dictionary, w
 func _cast(u: Dictionary, focus: Dictionary, prepare:bool=false) -> bool:
 	if tick<u.next_skill or u.hp<=0 or not u.preparing.is_empty() or _has(u,"stun"):
 		return false
-	for i in range(-1 if not u.ultimate.is_empty() else 0,u.skills.size()):
+	var sequence := range(-1 if not u.ultimate.is_empty() else 0,u.skills.size())
+	if u.order_active and u.order=="disrupt":
+		var counters := []
+		for i in sequence:
+			var skill:Dictionary = u.ultimate if i==-1 else Modules.compile(u.skills[i])
+			for effect in skill.modules.effects:
+				if effect[0] in ["stun","delay","silence"]:
+					counters.append(i)
+					break
+		for i in counters:
+			sequence.erase(i)
+		sequence = counters+sequence
+	for i in sequence:
 		var skill: Dictionary = u.ultimate if i==-1 else Modules.compile(u.skills[i])
 		var ready: int = u.ultimate_ready if i==-1 else u.casts.get(skill.id,0)
 		if tick<ready or not _affordable(u,skill.modules):
@@ -1444,7 +1475,8 @@ func _intercept_target(attacker:Dictionary, victim:Dictionary) -> Dictionary:
 	if attacker.species=="shaman" and (attacker.swings+1)%3==0:
 		return victim
 	for defender in _allies:
-		if defender.id==victim.id or defender.tactic!="hold" or defender.hp<=0 or _has(defender,"stun"):
+		var covering:bool = defender.order_active and defender.order=="rescue" and defender.ward_id==victim.id
+		if defender.id==victim.id or (defender.tactic!="hold" and not covering) or defender.hp<=0 or _has(defender,"stun"):
 			continue
 		if tick<defender.get("guard_ready",0) or victim.pos.distance_to(defender.pos)>100:
 			continue
@@ -1469,7 +1501,11 @@ func _target(u: Dictionary, targets: Array) -> Dictionary:
 	if _has(u,"taunt"):
 		var provoker: Dictionary = _by_id[u.effects.taunt.source]
 		if provoker.hp>0:
+			u.order_active = false
 			return provoker
+	if u.order in ["rescue","disrupt","finish"]:
+		var focus := Orders.focus(self,u,targets)
+		if focus: return focus
 	var chosen := {}
 	var best := INF
 	for v in targets:
@@ -1606,6 +1642,10 @@ func _combat(u: Dictionary, opponents: Array) -> void:
 	if u.target!=t.id:
 		u.until = 0
 	u.target = t.id
+	if u.order=="fallback" and not _has(u,"taunt") and Orders.withdraw(self,u,opponents):
+		return
+	if u.order_active and u.order=="rescue" and Orders.screen_ally(self,u,t):
+		return
 	if u.side==0 and _cast(u,t,true):
 		return
 	if u.side==0 and _evade(u,opponents):
@@ -1656,7 +1696,10 @@ func _end(win: bool, text: String) -> void:
 func _upkeep(u:Dictionary) -> void:
 	if u.hp<=u.max_hp*0.35:
 		u.feats.desperate = 1
+	if u.hp>u.max_hp*0.4:
+		u.fell_back = false
 	if _active.is_empty():
+		u.order_active = false
 		u.surrounded = false
 	elif not u.surrounded and _nearby(u.pos,145).size()>=2:
 		u.surrounded = true

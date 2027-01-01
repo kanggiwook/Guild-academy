@@ -28,6 +28,11 @@ var last_follow = -1
 var is_exam = false
 var next_event = 0
 var first_down={}
+const Orders=preload("res://orders.gd")
+var official_setup=[]
+var drill_setup=[]
+var official_result={}
+var rehearsing=false
 
 func guild():
 	school_header("길드 의뢰")
@@ -44,11 +49,12 @@ func guild():
 		label(x+18,315,t.name,23,WHITE,-1,0,true)
 		label(x+316,318,"%d G"%t.pay,20,GOLD,104,2,true)
 		label(x+18,359,"위험 등급 %d    /    %d개 방    /    지역 위험도 %d"%[i+1,t.rooms.size(),g.world[S.AREAS.keys().find(t.area)]],17,FAINT)
-		label(x+18,404,("선택한 의뢰" if i==offer else "의뢰 선택"),17,MINT if i==offer else FAINT)
+		label(x+18,404,"기본 %d    위험 +%d    교역·신뢰 %+d G"%s.reward_parts(t),16,MINT if i==offer else FAINT)
 		if offer==i: marker(x+413,420,MINT,8)
 	var contract=g.offers[offer]
 	label(36,494,"출전 학생    %d / 3"%party_ids.size(),21,GOLD,-1,0,true)
 	label(1074,495,"길드 동행자",19,BLUE)
+	var counter_skills=[]
 	for i in 4:
 		var x=36+i*346
 		var p=g.group[i] if i<3 else (contract.mentor if contract.mentor else s.veteran(contract.v))
@@ -65,6 +71,11 @@ func guild():
 		label(x+152,597,S.WEAPONS[p.weapon]+"  ·  "+S.TACTICS[p.tactic],16,FAINT)
 		label(x+152,627,"베테랑" if i==3 else "피로  %d"%p.fatigue,16,BLUE if i==3 else FAINT)
 		var chosen=s.active_ids(p) if p.has("decks") else p.skills.map(func(a): return a.id)
+		if active:
+			for id in chosen:
+				var skill=s.skills[id]
+				if skill.modules.effects.any(func(effect):return effect[0] in ["stun","delay","silence"]):
+					counter_skills.append(p.name+" · "+skill.name)
 		for j in 3:
 			if chosen.size()>j: icon(s.skills[chosen[j]],x+151+j*32,661,26)
 			else: box(x+151+j*32,661,26,26,INK,EDGE)
@@ -74,7 +85,10 @@ func guild():
 		center(x,719,330,("동행 확정" if i==3 else ("부상 회복 중" if unavailable else ("출전   ·   선택 해제" if active else "수업   ·   출전 선택"))),17,MINT if active else FAINT)
 	btn(36,813,238,62,"원장실",func(): home())
 	label(312,811,"발견한 무리와 자동 교전합니다. 학생이 모두 쓰러지면 철수합니다.",16,FAINT)
-	label(312,845,"위험 2 이상   ·   붉은 원은 강타와 저주 예고입니다. 기절과 시전 차단으로 끊을 수 있습니다.",15,GOLD)
+	if contract.rank>=2:
+		label(312,845,"강타·저주 차단    /    "+("장착 기술 없음  ·  측면 돌파나 거리 유지로 회피하세요." if not counter_skills else "    /    ".join(counter_skills.slice(0,2))),16,GOLD,695)
+	else:
+		label(312,845,"근처 무리가 합류할 수 있습니다. 위험한 동료에게는 엄호를 붙여 보세요.",16,GOLD)
 	btn(1025,813,379,62,"%d인 파티 출발    >"%(party_ids.size()+1),func():
 		if s.depart(offer,party_ids): home(); commit(),1 if party_ids else -1,21)
 
@@ -105,12 +119,13 @@ func route():
 		var hurt=maxi(0,t.wounds.get(p.id,0)-t.rest)
 		label(x+123,650,"부상  ·  능력 -%d"%hurt if hurt else "전투 가능",15,RED if hurt else MINT)
 	label(36,735,"완수 보상   %d G    /    확보한 전리품   %d G"%[t.pay,t.loot],20,GOLD)
-	label(36,788,"야영은 쓰러졌던 대원의 부상을 회복합니다. 보물과 전리품은 완수 후 지급됩니다.",16,FAINT,684)
+	label(36,786,"야영   /   부상 2 회복 · 다음 전투의 무리 위치와 구성을 정찰합니다.",17,FAINT)
+	label(36,823,"정찰 완료  ·  출전 준비에서 정찰 보고서를 확인하세요." if t.get("scouted",false) else "보물과 전리품은 의뢰를 완수해야 지급됩니다.",17,MINT if t.get("scouted",false) else FAINT)
 	for i in t.rooms[t.room].size():
 		var action=t.rooms[t.room][i]
-		btn(767+i*325,768,308 if t.rooms[t.room].size()>1 else 636,76,action+(" 진입" if action in ["전투","우두머리"] else " 선택"),func():
+		btn(767+i*325,768,308 if t.rooms[t.room].size()>1 else 636,76,action+(" 준비" if action in ["전투","우두머리"] else ("   +%d G"%s.treasure() if action=="보물" else "   회복 · 정찰")),func():
 			if action in ["야영","보물"]: s.room_action(action); commit()
-			else: go("start_battle"),1 if i==0 else 3,22)
+			else: go("prepare"),1 if i==0 else 3,22)
 
 # Keep simulation results separate from presentation. A replay never rolls
 # the dungeon again or applies weekly rewards a second time.
@@ -121,7 +136,7 @@ func take_frame():
 		if u.side==1 and u.preparing.has("point"):
 			units[u.id].warning=u.preparing.duplicate()
 		if u.side==0:
-			for key in ["energy","max_energy","mana","max_mana","ultimate_casts"]:
+			for key in ["energy","max_energy","mana","max_mana","ultimate_casts","order_active"]:
 				units[u.id][key]=u.get(key,0)
 	var packs=[]
 	for pack in battle.packs:
@@ -129,11 +144,32 @@ func take_frame():
 	frames.append({"units":units,"packs":packs})
 
 func start_battle():
-	var setup=s.encounter()
+	official_setup=s.encounter().duplicate(true)
+	rehearsing=false
+	_simulate(official_setup)
+	official_result={"battle":battle,"frames":frames,"allies":allies,"first_down":first_down}
+
+func start_drill():
+	if not official_result or not drill_setup: return
+	rehearsing=true
+	_simulate(drill_setup)
+
+func restore_official():
+	if not official_result: return
+	rehearsing=false
+	battle=official_result.battle
+	frames=official_result.frames
+	allies=official_result.allies
+	first_down=official_result.first_down
+	vfx.configure(battle.events,battle.units,frames,s.skills)
+	clipper.hide()
+	go("result")
+
+func _simulate(setup):
 	mission=setup[2]
 	is_exam=setup[5]
 	battle=Battle.new()
-	battle.setup.callv(setup)
+	battle.setup.callv(setup.duplicate(true))
 	frames=[]
 	allies=[]
 	for u in battle.units:
@@ -146,9 +182,10 @@ func start_battle():
 		if not first_down:
 			for ally in allies:
 				if ally.hp<=0:
-					first_down={"name":ally.name,"tick":battle.tick,"pos":ally.pos}
+					first_down={"id":ally.id,"name":ally.name,"tick":battle.tick,"pos":ally.pos}
 					break
 	vfx.configure(battle.events,battle.units,frames,s.skills)
+	if is_instance_valid(clipper): clipper.queue_free()
 	clipper=Control.new()
 	clipper.show_behind_parent=true
 	clipper.clip_contents=true
@@ -188,8 +225,13 @@ func review_fall():
 	update_field(0)
 
 func leave_battle():
-	s.resolve_battle(battle.success,battle.units)
+	if rehearsing or not official_result: return
+	s.resolve_battle(official_result.battle.success,official_result.battle.units)
+	official_result={}
+	official_setup=[]
+	drill_setup=[]
 	clipper.queue_free()
+	clipper=null
 	frames=[]
 	battle=null
 	commit()
@@ -395,7 +437,7 @@ func hud():
 	draw_rect(Rect2(0,105,23,686),BG)
 	draw_rect(Rect2(1057,105,383,690),BG)
 	draw_rect(Rect2(0,791,1440,109),BG)
-	label(26,18,"분기 실습" if is_exam else g.trip.name+"   /   "+str(g.trip.room+1)+"번 방",16,GOLD)
+	label(26,18,"모의전   /   기록 · 보상 없음" if rehearsing else ("분기 실습" if is_exam else g.trip.name+"   /   "+str(g.trip.room+1)+"번 방"),16,GOLD)
 	label(25,43,S.AREAS[mission],30,WHITE,-1,0,true)
 	var cleared=frame.packs.filter(func(p): return p.state=="cleared").size()
 	label(395,37,"무리 제압   %d / %d"%[cleared,frame.packs.size()],21,MINT)
@@ -438,7 +480,7 @@ func hud():
 		bar(1163,y+33,220,5,v.hp/float(u.max_hp))
 		bar(1163,y+41,107,3,v.energy/float(maxi(1,v.max_energy)),GOLD)
 		bar(1276,y+41,107,3,v.mana/float(maxi(1,v.max_mana)),BLUE)
-		label(1163,y+47,v.intent+"  "+v.status,14,FAINT,169)
+		label(1163,y+47,("지시 · "+Orders.LABELS[u.order] if v.order_active else v.intent+"  "+v.status),14,GOLD if v.order_active else FAINT,169)
 		label(1335,y+47,("◆ %d"%v.ultimate_casts) if u.ultimate else "—",14,MINT if u.ultimate else EDGE,48,2)
 	btn(24,821,147,56,"재생" if paused else "일시 정지",func(): paused=not paused,2)
 	btn(183,821,89,56,"%d배"%speed,func(): speed=1 if speed==8 else speed*2; prefs_save())
@@ -450,7 +492,15 @@ func hud():
 
 func report():
 	var won=battle.success
-	school_header("작전 성공" if won else "작전 실패")
+	school_header(("모의전   /   " if rehearsing else "실전   /   ")+("작전 성공" if won else "작전 실패"))
+	btn(851,139,246,65,"기여도 · 전투 분석",func(): go("debrief"),3,19)
+	btn(1112,139,292,65,"전술 바꿔 복기",func(): go("retry_plan"),2,19)
+	if rehearsing:
+		var real=official_result.battle
+		var survived=func(team): return team.filter(func(u): return u.hp>0).size()
+		label(37,201,"실전 %s  →  모의전 %s    /    생존 %d → %d명    /    처치 %d → %d    /    %.1f → %.1f초"%[
+			"승" if real.success else "패","승" if won else "패",survived.call(official_result.allies),survived.call(allies),
+			real.metrics.kills,battle.metrics.kills,real.tick*.1,battle.tick*.1],17,GOLD)
 	label(37,156,battle.summary,26,MINT if won else RED,-1,0,true)
 	var labels=["출전 대원","체력","피해","회복","처치","이동","액티브 사용 횟수","패시브 발동"]
 	var columns=[58,261,401,503,606,696,834,1175]
@@ -482,6 +532,7 @@ func report():
 	var last=not is_exam and g.trip.room==g.trip.rooms.size()-1
 	var action="실습 완료" if is_exam else ("원정 완료" if last else "다음 방")
 	if not won: action="보충 훈련 후 복귀" if is_exam else "원정 철수"
-	if last and won: label(36,805,"전리품 포함  +%d G"%(g.trip.loot+g.trip.pay),23,GOLD)
+	if rehearsing: label(36,805,"모의전은 기록과 보상에 반영되지 않습니다.",17,GOLD)
+	elif last and won: label(36,805,"전리품 포함  +%d G"%(g.trip.loot+g.trip.pay),23,GOLD)
 	btn(758,798,246,66,"다시 보기",replay)
-	btn(1024,798,380,66,action,leave_battle,1,21)
+	btn(1024,798,380,66,"실전 결과로 돌아가기" if rehearsing else action,restore_official if rehearsing else leave_battle,1,21)
