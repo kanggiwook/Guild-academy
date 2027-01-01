@@ -8,7 +8,7 @@ function image(name) {
   const raw = fs.readFileSync(path.join(root, 'assets', name));
   return 'data:image/' + type + ';base64,' + raw.toString('base64');
 }
-const dynamic = ['actors.png','canal.png','students.png','sword.svg','spear.svg','bow.svg'];
+const dynamic = ['actors.png','canal.png','students.png','armory.png','sword.svg','spear.svg','bow.svg'];
 const files = Object.fromEntries(dynamic.map(name=>[name,image(name)]));
 const html = read('index.html')
   .replace(/<link rel="stylesheet" href="([\w-]+\.css)">/g, (_,name) => '<style>'+read(name)+'</style>')

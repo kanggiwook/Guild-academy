@@ -56,10 +56,10 @@ select{font-size:14px;cursor:pointer}
 .candidate{display:block;position:relative;text-align:center;overflow:hidden;background:#171e30;border-color:#3a455c;border-radius:10px;padding-bottom:14px}
 .candidate[aria-pressed=true]{background:#262434}
 .candidate:hover:not(:disabled){background:#232e42;border-color:#a9bad6}
-.studentArt{height:114px;background:radial-gradient(ellipse at bottom,var(--tone),transparent 90%),linear-gradient(#1b243d,#172236);display:grid;place-items:center;position:relative}
+.studentArt{height:134px;background:radial-gradient(ellipse at bottom,var(--tone),transparent 90%),linear-gradient(#1b243d,#172236);display:grid;place-items:center;position:relative}
 .studentArt:after{content:"";position:absolute;bottom:10px;background:#070f254d;width:78px;height:12px;border-radius:50%}
-.studentArt i{position:relative;z-index:1;height:96px;width:160px;background-image:url(assets/students.png);background-size:800% 14400%;image-rendering:pixelated}
-.candidate mark{position:absolute;top:9px;right:9px;color:#ffda86;background:#111626c9;padding:3px 7px;font-size:12px;border-radius:5px;z-index:2}
+.studentArt canvas{position:relative;z-index:1;width:auto;max-width:100%;height:124px}
+.candidate mark{position:absolute;top:6px;right:6px;color:#ffda86;background:#111626c9;padding:3px 7px;font-size:12px;border-radius:5px;z-index:2}
 .candidate[aria-pressed=true] mark{background:#f7cb7a;color:#211815}
 .candidate[aria-pressed=true] mark:before{content:'✓ '}
 .candidate .identity{display:block;font-size:18px;margin:8px 0 0}
@@ -79,7 +79,7 @@ select{font-size:14px;cursor:pointer}
 .selection.empty{border-style:dashed;color:#9caac2;font-size:13px;justify-content:center}
 .selection span{flex:1}
 .selection small{display:block;font-size:12px}
-.face{display:block;width:46px;aspect-ratio:1;flex:none;background-color:#313e55;background-image:url(assets/faces.png);background-size:800% 600%;image-rendering:pixelated;border-radius:6px}
+.face{display:block;width:46px;aspect-ratio:1;flex:none;background-color:#313e55;image-rendering:pixelated;border-radius:6px}
 #advice{font-size:14px;color:#bbc9de;min-height:64px}
 .schoolName{overflow-wrap:anywhere;text-align:center}
 .classBar{gap:25px;padding-top:18px}
@@ -103,7 +103,7 @@ main.wrap{padding-top:16px}
 #storageWarning{color:#ffcb91;text-align:center;font-size:13px}
 @media(max-width:1090px){
  .recruitment{gap:16px;grid-template-columns:minmax(0,1fr) 257px}
- #candidates{gap:9px}.shortlist{padding:14px}.studentArt i{height:84px;width:140px}
+ #candidates{gap:9px}.shortlist{padding:14px}.studentArt canvas{height:108px}
  .measure{gap:2px}
  .measure i{margin-left:1px}
 }
@@ -134,7 +134,7 @@ main.wrap{padding-top:16px}
  #chosen{display:flex;grid-row:3;grid-column:span 2;gap:6px}
  #chosen .selection{min-height:auto;justify-content:center;font-size:12px;padding:3px 6px}
  #chosen .empty,#chosen .face,#chosen small{display:none}.selection svg{width:14px}
- .studentArt{height:91px}.candidate .identity{margin-top:4px;font-size:16px}.candidate{padding-bottom:9px}.measure{margin-top:6px}
+ .studentArt{height:110px}.studentArt canvas{height:100px}.candidate .identity{margin-top:4px;font-size:16px}.candidate{padding-bottom:9px}.measure{margin-top:6px}
  .candidatesIntro,.applicants select{font-size:12px}
  .tools{gap:5px}.tools button{width:30px;height:32px}
  .classBar .face{width:27px}.classBar{padding-top:10px}
@@ -172,3 +172,49 @@ dialog.skills{width:min(95%,866px);max-height:96dvh}
  #skillInfo{margin-top:7px}
  #content #skillInfo p{font-size:13px;margin:4px 0 9px}
 }
+
+#totalApplicants{font-size:13px;color:var(--gold);padding:4px 0}
+#totalApplicants svg{width:16px}
+dialog.gallery{width:min(94%,936px);max-height:95dvh}
+.gallery #content{display:grid;grid-template-columns:1.38fr 1fr;gap:22px;margin-top:10px}
+.collection .line{color:#bdc6db;font-size:14px;margin-bottom:10px}
+.collection .pager{gap:12px;margin:0}
+#portraits{display:grid;gap:7px;grid-template-columns:repeat(4,minmax(0,1fr))}
+#portraits button,.toggles button{background:#101828;border-color:#343e54;color:#d8deec;font-size:13px}
+#portraits button{flex-direction:column;padding:6px 2px;gap:3px}
+#portraits .face{width:min(100%,96px);background-color:transparent}
+#portraits button:hover,.toggles button:hover{background:#263550}
+.gallery #content [aria-pressed=true]{border-color:#f7c676;background:linear-gradient(#302a2a,#49382f);color:var(--gold)}
+.showcase{display:flex;flex-direction:column;justify-content:center;text-align:center}
+.plinth{position:relative;border-radius:12px;background:radial-gradient(ellipse at center 75%,#515f83,transparent 70%),linear-gradient(#10182c,#23273f);border:1px solid var(--border);overflow:hidden}
+.plinth:before{content:"";position:absolute;inset:80% 25% 9% 17%;background:#13182cca;border-radius:50%;box-shadow:0 0 15px #92b3ff40}
+#mannequin{position:relative;width:110%;margin:0 -5%}
+#displayName{margin:14px 0 2px;font:700 24px "Noto Serif CJK KR",serif;color:#ffe6b1}
+#displayOrigin{font-size:14px;color:#ccd5e9;margin-bottom:10px}
+.toggles{display:flex;gap:6px;margin-top:8px}
+.toggles button{flex:1;padding:9px 0}
+@media(max-width:740px){
+ dialog.gallery{width:min(96%,460px);padding:12px}
+ .gallery #content{display:flex;flex-direction:column-reverse;gap:10px}
+ .collection .line{margin-bottom:6px;font-size:12px}
+ .collection .pager button{height:30px}
+ #portraits{gap:4px}#portraits .face{width:min(100%,7.8dvh)}
+ #portraits button{padding:2px;font-size:11px;gap:0}
+ .plinth{display:grid;place-items:center}
+ #mannequin{width:auto;height:clamp(120px,23dvh,195px);margin:0}
+ #displayName{font-size:18px;margin:4px 0 0}
+ #displayOrigin{font-size:12px;margin-bottom:0}
+ .toggles{margin-top:6px}.toggles button{padding:5px 0}
+ #totalApplicants{font-size:11px;gap:4px}
+}
+#reroll{margin-left:auto;padding:5px 10px;color:#d8e3f6;border-color:#45546c;font-size:13px}
+#reroll svg{width:15px;height:15px}
+.candidatesIntro{gap:16px}
+.candidate .temperament,#trait{color:#81d9c1;margin-top:3px;font-size:12px}
+#trait{display:block}
+@media(max-width:1090px){
+ .candidate .temperament{font-size:11px;min-height:33px;display:grid;align-items:center}
+ .candidatesIntro{gap:8px}#reroll{font-size:11px;padding:4px 6px;gap:3px}
+}
+#previewRoll{color:var(--gold);font-size:14px;padding:5px 10px;border-color:#4d5365}
+#previewRoll svg{width:16px;height:16px}

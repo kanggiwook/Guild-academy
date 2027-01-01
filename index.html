@@ -17,9 +17,10 @@
     <div class="ornament">◆</div>
     <button id="continue" hidden data-icon="play">이어하기</button>
     <button id="start" data-icon="swords">게임 시작</button>
+    <button class="showGallery" data-icon="book">지원자 미리 보기</button>
     <button class="settingsButton" data-icon="gear">환경 설정</button>
   </div>
-  <span class="version">v0.3.0</span>
+  <span class="version">v0.4.0</span>
 </section>
 <section id="arrival" hidden>
   <article>
@@ -48,7 +49,7 @@
           <option value="default">접수 순</option><option value="sword">검술 높은 순</option><option value="spear">창술 높은 순</option><option value="bow">궁술 높은 순</option><option value="cost">지원금 낮은 순</option>
         </select>
       </div>
-      <div class="line candidatesIntro"><span>현재 숙련도와 적성 등급을 비교하세요.</span><span>지원자 48명</span></div>
+      <div class="line candidatesIntro"><span>무작위 지원자 72명</span><button id="reroll" data-icon="reset">새로 모집</button><button class="showGallery" data-icon="book" id="totalApplicants"></button></div>
       <div id="candidates"></div>
       <div class="pager"><button id="prevPage" aria-label="이전 지원자">‹</button><div id="pageNo"></div><button id="nextPage" aria-label="다음 지원자">›</button></div>
     </div>
@@ -102,7 +103,7 @@
     </section>
   </section>
   <aside class="panel">
-    <div class="profile"><div class="avatar"></div><div><small id="origin"></small><h2 id="studentName"></h2></div><button id="reset" data-icon="reset" aria-label="처음부터 다시 시작"></button></div>
+    <div class="profile"><div class="avatar"></div><div><small id="origin"></small><h2 id="studentName"></h2><small id="trait"></small></div><button id="reset" data-icon="reset" aria-label="처음부터 다시 시작"></button></div>
     <div id="training">
       <div class="line"><h2 id="label"></h2><strong id="week"></strong></div>
       <div id="pips"></div>
@@ -120,7 +121,10 @@
 <script src="effects.js"></script>
 <script src="students.js"></script>
 <script src="game.js"></script>
+<script src="appearance.js"></script>
+<script src="student-art.js"></script>
 <script src="skills-ui.js"></script>
+<script src="gallery.js"></script>
 <script src="academy.js"></script>
 </body>
 </html>
