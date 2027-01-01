@@ -224,10 +224,10 @@ func update_field(dt):
 	viewport_cam()
 	actors.queue_redraw()
 
-func world_text(pos,txt,c,size):
-	var start=pos-Vector2(90,0)
-	actors.draw_string_outline(FONT,start,txt,HORIZONTAL_ALIGNMENT_CENTER,180,size,4,Color(BG,c.a))
-	actors.draw_string(FONT,start,txt,HORIZONTAL_ALIGNMENT_CENTER,180,size,c)
+func world_text(pos,txt,c,size,width=180):
+	var start=pos-Vector2(width*.5,0)
+	actors.draw_string_outline(FONT,start,txt,HORIZONTAL_ALIGNMENT_CENTER,width,size,4,Color(BG,c.a))
+	actors.draw_string(FONT,start,txt,HORIZONTAL_ALIGNMENT_CENTER,width,size,c)
 
 func paint_units():
 	var units=battle.units.duplicate()
@@ -249,14 +249,18 @@ func paint_units():
 		var variant=-1
 		var flip=v.dir<0
 		var lift=0.0
+		var opacity=1.0
 		if visuals.poses.has(u.id):
 			var pose=visuals.poses[u.id]
 			col=6+(pose.phase if u.side==0 else int(pose.phase>=3))
 			if u.weapon=="sword": variant=pose.variant
 			if absf(pose.direction)>4: flip=pose.direction<0
 			lift=pose.lift
+			opacity=pose.opacity
+			if pose.teleport!=null: pos=pose.teleport
 		var flash=visuals.flashes.get(u.id,0.0)
 		var tint=Color.WHITE.lerp(Color(2.5,1.9,1.6),flash)
+		tint.a=opacity
 		if v.hp<=0:
 			tint.a=flash
 			lift=5*(1-flash)
@@ -344,13 +348,17 @@ func paint_combat_text(occupied,view):
 			name_text="◆ "+name_text+" ◆"
 			hue=Color("ffdf77")
 		var offset=positions[e.from]-Vector2(0,90+maxf(age,0)*2)
-		var width=clampf(name_text.length()*(16 if cue.ultimate else 12),58,174)
+		var caption_size=16 if cue.ultimate else 12
+		var width=maxf(58,ceilf(FONT.get_string_size(name_text,HORIZONTAL_ALIGNMENT_LEFT,-1,caption_size).x)+6)
+		while width>view.size.x-20 and caption_size>10:
+			caption_size-=1
+			width=ceilf(FONT.get_string_size(name_text,HORIZONTAL_ALIGNMENT_LEFT,-1,caption_size).x)+6
 		offset=_caption_position(offset,width,23 if cue.ultimate else 18,occupied,view,minf(width,62))
 		var a=clampf((4.5-age)*.75,0,1)
 		if cue.ultimate:
 			actors.draw_rect(Rect2(offset-Vector2(width*.5+4,17),Vector2(width+8,22)),Color("150e29",.84*a))
 			actors.draw_rect(Rect2(offset-Vector2(width*.5,18),Vector2(width,2)),Color(cue.palette[2],a))
-		world_text(offset,name_text,Color(hue,a),16 if cue.ultimate else 12)
+		world_text(offset,name_text,Color(hue,a),caption_size,width)
 
 func mini_move():
 	follow=-2
@@ -438,8 +446,8 @@ func report():
 		label(1225,y+14,entry.name,17,MINT)
 		label(1225,y+44,"%d회 발동"%u.triggers,15,FAINT)
 		if u.ultimate:
-				icon(u.ultimate,737,y+54,23)
-				label(769,y+54,"궁극기   %s   ×%d"%[u.ultimate.name,u.ultimate_casts],14,GOLD,397)
+			icon(u.ultimate,737,y+54,23)
+			label(769,y+54,"궁극기   %s   ×%d"%[u.ultimate.name,u.ultimate_casts],14,GOLD,397)
 	var m=battle.metrics
 	label(36,698,"최초 접촉 %d회     /     적 지원 %d회     /     측면 기동 %d회     /     엄폐 이동 %d회"%[m.contacts,m.supports,m.flanks,m.cover_moves],19,BLUE)
 	var last=not is_exam and g.trip.room==g.trip.rooms.size()-1

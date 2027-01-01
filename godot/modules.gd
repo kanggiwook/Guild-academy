@@ -8,13 +8,16 @@ const ELEMENT = {"sword":"검","spear":"창","bow":"활","dagger":"단검","axe"
 	"ice":"냉기","fire":"화염","storm":"번개","earth":"대지","wind":"바람","light":"빛","shadow":"암흑","nature":"자연"}
 const RESOURCE = {"energy":"기력","mana":"마나","hp":"체력"}
 const CONDITION = {"ready":"교전 중","execute":"적 체력 45% 이하","wounded":"아군 부상","patient":"아군 체력 80% 이하",
+	"desperate":"자신 체력 35% 이하","close":"거리 100 이내 적","flanked":"거리 145 이내 적 2명 이상",
+	"marked":"표식·행동 제한·지속 피해 중인 적","ally_low":"아군 체력 35% 이하",
 	"crisis":"동료 체력 35% 이하","blocked":"최근 4초 내 방어 성공","crowd":"적 2인 이상 또는 우두머리","danger":"아군 체력 65% 이하",
 	"finish":"적 체력 50% 이하","casting":"적이 공격 준비 중","hurt":"자신 체력 80% 이하",
 	"support":"부상한 아군 존재","interrupt":"시전 중 또는 체력 50% 이하인 적","protect":"동료가 공격받거나 체력 65% 이하"}
 const TARGET = {"focus":"공격 대상","near":"가장 가까운 적","far":"가장 먼 적","weak":"체력 비율 최저 적","strong":"체력 최다 적",
 	"threat":"위급한 아군과 가까운 적","flank":"늑대·박쥐 우선","archer":"원거리 적 우선","crowd":"적이 밀집한 지점",
 	"ally":"가장 위급한 아군","attacker":"위기 동료를 노리는 적","source":"막아낸 공격의 주인"}
-const MOVE = {"stand":"제자리","dash":"돌진","retreat":"후퇴","intercept":"호위 돌진","break":"돌파"}
+const MOVE = {"stand":"제자리","dash":"돌진","retreat":"후퇴","intercept":"호위 돌진","break":"돌파",
+	"leap":"도약","blink":"측면 이동"}
 const AREA = {"single":"단일","cone":"부채꼴","circle":"원형","line":"직선","party":"아군 전체","chain":"연쇄","self":"자신"}
 const ATTACK = {"strike":"타격","burst":"연격","shot":"사격","spell":"마법","heal":"회복","guard":"방어","riposte":"반격","drain":"흡수"}
 const LINK = {"none":"독립 사용","mark":"표식 대상 추가 피해","wound":"지속 피해 중인 적 추가 타격",
@@ -156,7 +159,7 @@ static func compile(source: Dictionary) -> Dictionary:
 	skill.effects = actions
 	return skill
 
-# Initial recipes. The generator can override the elemental rider independently.
+# Frozen v0.11 recipes for games saved while a project was already underway.
 # condition, target, move, attack, area, reach, travel, radius, scale %, cost, cd, preparation, recovery, motion
 const RECIPES = {
 	"guardian":["crisis","attacker","intercept","strike","single",155,95,0,135,58,14,1,8,"dash"],
@@ -235,9 +238,12 @@ static func describe(source:Dictionary) -> Dictionary:
 	var strength = " · 공격력 %d%%"%m.scale if m.scale else ""
 	var count = " ×%d"%m.hits if m.hits>1 else ""
 	var interval = " · 간격 %.1f초"%(timing.interval*0.1) if timing.interval else ""
+	var link=LINK[m.link]
+	if s.get("composed",false) and m.target=="ally" and m.link!="none":
+		link={"spell":"마법 후","weapon":"무기 기술 후","guard":"보호막 유지 시","element":"이전 주문과 다른 속성 시"}[m.link]+" 보호막 +5"
 	return {"condition":CONDITION.get(m.condition,m.condition),"target":TARGET.get(m.target,m.target),
 		"move":MOVE[m.move]+(" %d"%m.distance if m.distance else ""),"attack":ATTACK[m.attack]+strength+count,
 		"area":AREA[m.area]+(" %d"%m.radius if m.radius else "")+" · 사거리 %d"%m.reach,
-		"element":ELEMENT.get(m.element,m.element),"effects":s.get("desc",""),"link":LINK[m.link],
+		"element":ELEMENT.get(m.element,m.element),"effects":s.get("desc",""),"link":link,
 		"cost":"%s %d · 재사용 %s초"%[RESOURCE[m.resource],m.cost,s.cd],
 		"timing":"준비 %.1f초 · 후딜 %.1f초"%[timing.windup*0.1,timing.recovery*0.1]+interval}

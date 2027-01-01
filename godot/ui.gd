@@ -204,7 +204,7 @@ func title():
 			home()
 		else: info("불러올 수 있는 저장 기록이 없습니다"),0 if has_save else -1,21)
 	btn(88,653,353,60,"환경 설정",func(): go("settings"),0,21)
-	label(88,818,"GODOT EDITION     /     v0.11.0",15,FAINT)
+	label(88,818,"GODOT EDITION     /     v0.12.0",15,FAINT)
 	if mode in ["settings","confirm"]:
 		buttons.clear()
 		draw_rect(Rect2(0,0,1440,900),Color(0.02,0.04,0.09,0.79))

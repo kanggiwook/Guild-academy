@@ -222,7 +222,9 @@ func _unit(id: String, label: String, pos: Vector2, side: int, hp: int) -> Dicti
 		"ultimate":{},"ultimate_ready":0,"ultimate_casts":0,"highlight":{},
 		"feats":{"damage":0,"hits":0,"kills":0,"ranged":0,"blocked":0,"blocks":0,"guards":0,
 			"assists":0,"rescues":0,"healing":0,"controls":0,"dashes":0,"interrupts":0,"pushes":0,
-			"returns":0,"counters":0,"combos":0,"multi":0,"magic":0,"ultimate":0,"clutch":0},
+			"returns":0,"counters":0,"combos":0,"multi":0,"magic":0,"ultimate":0,"clutch":0,
+			"crowded":0,"desperate":0,"closing":0,"afflicted":0,"fallbacks":0},
+		"surrounded":false,"fallback_start":Vector2.ZERO,
 		"energy":100,"max_energy":100,"mana":100,"max_mana":100,"preparing":{},"recover_until":0,
 		"shield_source":{},"expiry":{},"last_block":0,"block_tick":-100,"block_from":"",
 		"rescued":false,"front_at":-100,"retreat_from":Vector2.ZERO,
@@ -437,6 +439,11 @@ func _move(u: Dictionary, goal: Vector2, speed: float, forced: bool = false) -> 
 		u.travel += moved
 		if u.side==0:
 			metrics.distance += moved
+			if u.fallback_start!=Vector2.ZERO and not forced and u.intent=="거리 확보" and u.target in _by_id:
+				var foe = _by_id[u.target]
+				if chosen.distance_to(foe.pos)>u.fallback_start.distance_to(foe.pos)+5:
+					u.feats.fallbacks += 1
+					u.fallback_start = Vector2.ZERO
 		if not forced:
 			u.facing = p.direction_to(chosen)
 	if not forced and tick-u.trace_at>=12:
@@ -760,6 +767,8 @@ func _damage(u: Dictionary, t: Dictionary, amount: int, skill: String = "") -> v
 	if t.hp>t.max_hp*0.35:
 		t.rescued = false
 	t.hp -= harm
+	if t.side==0 and t.hp>0 and t.hp<=t.max_hp*0.35:
+		t.feats.desperate = 1
 	for owner in absorbed:
 		if owner in _by_id:
 			_credit_block(_by_id[owner],t,u,absorbed[owner],sources.get(owner,""),t.hp+harm)
@@ -774,6 +783,10 @@ func _damage(u: Dictionary, t: Dictionary, amount: int, skill: String = "") -> v
 				u.feats.hits += 1
 				if u.pos.distance_to(t.pos)>=150:
 					u.feats.ranged += 1
+				elif u.pos.distance_to(t.pos)<=100:
+					u.feats.closing += 1
+				if _afflicted(t):
+					u.feats.afflicted += 1
 			if from_cast:
 				var seen: Dictionary = _context.targets
 				if seen.is_empty() and _context.dashed:
@@ -857,8 +870,14 @@ func _resolve_pending() -> void:
 		_context = effect.context
 		match effect.kind:
 			"series":
-				if u.hp>0 and t.hp>0 and not _has(u,"stun") and clear_line(u.pos,t.pos):
-					if _context.motion=="shoot" or (not _separated(u,t) and u.pos.distance_to(t.pos)<120):
+				var relay: bool = _context.get("relays",{}).has(t.id)
+				var origin: Vector2 = _context.get("relays",{}).get(t.id,u.pos)
+				if u.hp>0 and t.hp>0 and not _has(u,"stun") and clear_line(origin,t.pos):
+					var m: Dictionary = _context.modules
+					var reachable: bool = origin.distance_to(t.pos)<=m.radius if relay else _context.motion=="shoot" or (not _separated(u,t) and u.pos.distance_to(t.pos)<120)
+					if _context.get("composed",false) and not relay:
+						reachable = u.pos.distance_to(t.pos)<=maxi(m.reach,m.radius) and (_mission!="canal" or not Water.crosses(u.pos,t.pos))
+					if reachable:
 						_damage(u,t,effect.n,effect.skill)
 			"regen":
 				_heal(u,_weakest(_allies),effect.n,effect.skill)
@@ -911,6 +930,7 @@ func _displace(u:Dictionary, t:Dictionary, length:float) -> void:
 
 # Compact catalog actions, with durations in tenths of a second except DoTs.
 func _perform(u: Dictionary,t: Dictionary,id: String,actions: Array) -> void:
+	var receiver: Dictionary = t if _context.get("support",false) else u
 	for effect in actions:
 		var op: String = effect[0]
 		var n := int(effect[1])
@@ -1034,7 +1054,15 @@ func _perform(u: Dictionary,t: Dictionary,id: String,actions: Array) -> void:
 			"protect":
 				_shield(u,_protector(),n,id)
 			"brace":
-				_shield(u,u,n,id)
+				_shield(u,receiver,n,id)
+			"barrier":
+				_shield(u,receiver,n,id,a)
+			"thorns":
+				_apply(receiver,"thorn",n,a,u.id)
+			"quicken":
+				if not _has(receiver,"haste"):
+					receiver.ready = tick+ceili(maxi(0,receiver.ready-tick)*0.5)
+				_apply(receiver,"haste",n,0,u.id)
 			"party","restore","rally","thorn","refresh":
 				for ally in _allies:
 					match op:
@@ -1053,6 +1081,8 @@ func _perform(u: Dictionary,t: Dictionary,id: String,actions: Array) -> void:
 			"regen":
 				for i in range(1,a+1):
 					_schedule(u,t,id,10*i,n,"regen")
+			"inspire":
+				_apply(receiver,"attack",n,a,u.id)
 			"empower":
 				_apply(u,"attack",n,a,u.id)
 			"reset":
@@ -1062,16 +1092,30 @@ func _perform(u: Dictionary,t: Dictionary,id: String,actions: Array) -> void:
 func _affordable(u:Dictionary, m:Dictionary) -> bool:
 	return u[m.resource]>=m.cost and (m.resource!="hp" or u.hp>m.cost+u.max_hp*0.15)
 
-func _matches(u:Dictionary, t:Dictionary, m:Dictionary, ally:bool=false) -> bool:
+func _afflicted(t:Dictionary) -> bool:
+	for key in ["mark","stun","root","slow","burn","bleed","poison"]:
+		if _has(t,key): return true
+	return false
+
+func _matches(u:Dictionary, t:Dictionary, m:Dictionary, ally:bool=false, composed:bool=false) -> bool:
 	if t.hp<=0 or u.pos.distance_to(t.pos)>m.reach or not clear_line(u.pos,t.pos):
 		return false
-	if ally:
-		return true
-	if m.move in ["dash","intercept","break"] and (_has(u,"root") or not clear_line(u.pos,t.pos,12)):
+	if m.move in ["dash","intercept","break","blink","leap"] and (_has(u,"root") or not clear_line(u.pos,t.pos,12)):
 		return false
-	if m.attack in ["strike","burst"] and m.motion_melee and _mission=="canal" and Water.crosses(u.pos,t.pos):
+	if m.condition=="desperate" and u.hp>u.max_hp*0.35: return false
+	if m.condition=="flanked" and _nearby(u.pos,145).size()<2: return false
+	if ally:
+		match m.condition:
+			"ally_low": return t.hp<=t.max_hp*0.35
+			"danger": return t.hp<=t.max_hp*0.65
+			"patient": return t.hp<=t.max_hp*0.80
+			"support","wounded": return t.hp<t.max_hp
+		return true
+	if m.attack in ["strike","burst"] and m.get("motion_melee",true) and _mission=="canal" and Water.crosses(u.pos,t.pos):
 		return false
 	match m.condition:
+		"close": return u.pos.distance_to(t.pos)<=100
+		"marked": return _afflicted(t)
 		"execute": return t.hp<=t.max_hp*0.45
 		"finish": return t.hp<=t.max_hp*0.5
 		"hurt": return u.hp<=u.max_hp*0.8
@@ -1082,7 +1126,7 @@ func _matches(u:Dictionary, t:Dictionary, m:Dictionary, ally:bool=false) -> bool
 			var patient := _weakest(_allies)
 			return t.target in _by_id or (not patient.is_empty() and patient.hp<=patient.max_hp*0.65)
 		"interrupt": return not t.preparing.is_empty() or t.hp<=t.max_hp*0.5
-		"crowd": return t.boss or _nearby(t.pos,m.radius).size()>=2
+		"crowd": return t.boss or _nearby(t.pos,145 if composed else m.radius).size()>=2
 		"casting": return not t.preparing.is_empty()
 		"blocked": return u.last_block>0 and tick-u.block_tick<=40 and t.id==u.block_from
 		"crisis":
@@ -1092,15 +1136,17 @@ func _matches(u:Dictionary, t:Dictionary, m:Dictionary, ally:bool=false) -> bool
 
 func _skill_target(u: Dictionary, skill: Dictionary, focus: Dictionary) -> Dictionary:
 	var m: Dictionary = Modules.compile(skill).modules
+	var composed: bool = skill.get("composed",false)
 	var chosen := {}
 	if m.target=="ally":
-		var threshold := 0.8 if m.condition=="patient" else 0.65
-		var least := 1.0
+		var least := INF
 		for ally in _allies:
-			if not _matches(u,ally,m,true):
+			if not _matches(u,ally,m,true,composed):
+				continue
+			if composed and ally.hp>=ally.max_hp and m.effects.all(func(e): return e[0]=="heal"):
 				continue
 			var ratio: float = float(ally.hp)/ally.max_hp
-			if ratio<=threshold and ratio<least:
+			if ratio<least or (ratio==least and composed and u.pos.distance_to(ally.pos)<u.pos.distance_to(chosen.pos)):
 				least = ratio
 				chosen = ally
 		return chosen
@@ -1109,11 +1155,12 @@ func _skill_target(u: Dictionary, skill: Dictionary, focus: Dictionary) -> Dicti
 		return {}
 	var best := -INF
 	for v in _active:
-		if not _matches(u,v,m): continue
+		if not _matches(u,v,m,false,composed): continue
 		var d: float = u.pos.distance_to(v.pos)
 		var score: float = -d
 		match m.target:
 			"attacker":
+				if not _by_id.has(v.target): continue
 				var ally = _by_id[v.target]
 				score -= 500*float(ally.hp)/ally.max_hp
 			"far": score = d
@@ -1145,8 +1192,23 @@ func _linked(u:Dictionary, t:Dictionary, m:Dictionary) -> bool:
 		"element": return recent and u.last_magic and u.last_element!=m.element
 	return false
 
-func _pattern(u:Dictionary, t:Dictionary, m:Dictionary) -> Array:
+func _pattern(u:Dictionary, t:Dictionary, m:Dictionary, composed:bool=false) -> Array:
 	var victims := [t]
+	if composed and m.target=="ally":
+		for ally in _allies:
+			if ally.hp<=0 or ally.id==t.id: continue
+			if m.area=="party" or (m.area=="circle" and t.pos.distance_to(ally.pos)<=m.radius and clear_line(t.pos,ally.pos)):
+				victims.append(ally)
+		return victims
+	if composed and m.area=="chain":
+		var remaining := _active.duplicate()
+		remaining.erase(t)
+		while victims.size()<3:
+			var next := _nearest(victims.back().pos,remaining,m.radius,true)
+			if next.is_empty(): break
+			victims.append(next)
+			remaining.erase(next)
+		return victims
 	if m.area not in ["circle","cone","line"]:
 		return victims
 	var axis: Vector2 = u.pos.direction_to(t.pos)
@@ -1164,10 +1226,29 @@ func _pattern(u:Dictionary, t:Dictionary, m:Dictionary) -> Array:
 		if inside: victims.append(v)
 	return victims
 
+# Leap and blink may skip other actors, but never a wall, water or a landing
+# collision. The forced-move path also checks the rendered whole-tick chord.
+func _relocate(u:Dictionary, t:Dictionary, m:Dictionary) -> void:
+	var origin: Vector2 = u.pos
+	var axis := origin.direction_to(t.pos)
+	if axis==Vector2.ZERO: axis = Vector2.RIGHT
+	var lateral: Vector2 = axis.orthogonal()*u.side_step
+	var sides := [lateral,-lateral,-axis,axis] if m.move=="blink" else [-axis,lateral,-lateral,axis]
+	for normal in sides:
+		var next := origin.move_toward(t.pos+normal*(55 if m.move=="blink" else 36),m.distance)
+		if next.distance_to(origin)<5 or not _open(next) or not clear_line(origin,next,12):
+			continue
+		if not clear_line(next,t.pos,12): continue
+		_move(u,next,origin.distance_to(next),true)
+		if origin.distance_to(u.pos)>1:
+			u.facing = u.pos.direction_to(t.pos)
+			return
+
 func _activate(u:Dictionary, t:Dictionary, focus:Dictionary, skill:Dictionary, windup:int) -> void:
 	var m: Dictionary = skill.modules
 	var id: String = skill.id
-	var ultimate: bool = skill.get("ultimate",false)
+	var composed: bool = skill.get("composed",false)
+	var ultimate: bool = composed or skill.get("ultimate",false)
 	var magic: bool = skill.get("group")=="magic"
 	var rate := 1.16-(_stat(u.stats,"마력량")+_stat(u.stats,"제어"))*0.009 if magic else 1.0
 	var cooldown := maxi(1,roundi(skill.get("cd",5.0)*rate*10))
@@ -1190,16 +1271,32 @@ func _activate(u:Dictionary, t:Dictionary, focus:Dictionary, skill:Dictionary, w
 	var before := events.size()
 	var linked := _linked(u,t,m)
 	_context = {"from":u.id,"skill":id,"id":metrics.casts,"tick":tick,"origin":u.pos,
+		"support":composed and m.target=="ally" and m.attack in ["heal","guard"],"composed":composed,"relays":{},
 		"windup":windup,"motion":m.timing.motion,"targets":{},"modules":m,"ward":t.target,"dashed":false}
 	if m.move in ["dash","break","intercept"]:
 		_push(u,t.pos,-clampf(u.pos.distance_to(t.pos)-36,0,m.distance))
 		_context.dashed = u.pos.distance_to(_context.origin)>5
-	var victims: Array = _pattern(u,t,m) if ultimate else [t]
+	elif composed and m.move in ["leap","blink"]:
+		_relocate(u,t,m)
+	var victims: Array = _pattern(u,t,m,composed) if ultimate else [t]
+	if composed and m.area in ["chain","circle"]:
+		for j in range(1,victims.size()):
+			var previous = victims[j-1] if m.area=="chain" else t
+			_context.relays[victims[j].id] = previous.pos
 	for foe in victims:
 		_perform(u,foe,id,m.effects)
-	if m.has("rider"):
-		_perform(u,t,id,[m.rider])
-	if linked and not _context.targets.is_empty():
+	if m.get("rider",[]):
+		_perform(u,u if m.rider[0]=="brace" and _context.support else t,id,[m.rider])
+	if linked and _context.support and m.link in ["spell","weapon","guard","element"]:
+		# Link payment is a flat rider on the primary recipient, even if the
+		# same cast already supplied a barrier. Respect the barrier's expiry.
+		t.shields[id] = t.shields.get(id,0)+5
+		t.shield += 5
+		t.shield_source[id] = u.id
+		_log_event(u,t,id,5,"shield")
+		u.feats.combos += 1
+		_remember(u,"combo")
+	elif linked and not _context.targets.is_empty():
 		if t.hp>0:
 			_damage(u,t,5,id)
 		else:
@@ -1207,7 +1304,9 @@ func _activate(u:Dictionary, t:Dictionary, focus:Dictionary, skill:Dictionary, w
 		u.feats.combos += 1
 		_remember(u,"combo")
 	if m.move=="retreat":
+		var old: Vector2 = u.pos
 		_push(u,t.pos,m.distance)
+		if old.distance_to(u.pos)>5: u.feats.fallbacks += 1
 	if events.size()==before:
 		_log_event(u,t,id,0,"cast")
 	if not ultimate:
@@ -1255,9 +1354,7 @@ func _release(u:Dictionary) -> void:
 			u.ready = maxi(tick+3,u.ready-plan.windup)
 		return
 	var m: Dictionary = plan.skill.modules
-	if not _affordable(u,m) or not _matches(u,t,m,m.target=="ally"):
-		return
-	if m.target=="ally" and t.hp>t.max_hp*(0.8 if m.condition=="patient" else 0.65):
+	if not _affordable(u,m) or not _matches(u,t,m,m.target=="ally",plan.skill.get("composed",false)):
 		return
 	if t.side==1 and not _active.has(t): return
 	_activate(u,t,_by_id[plan.focus],plan.skill,m.timing.windup)
@@ -1352,6 +1449,7 @@ func _maneuver(u: Dictionary, t: Dictionary) -> void:
 				intent = "엄폐 이동"
 				break
 	if goal!=u.pos:
+		u.fallback_start = u.pos if intent=="거리 확보" else Vector2.ZERO
 		u.goal = goal
 		u.until = tick+clampi(u.ready-tick-1,4,10)
 		u.intent = intent
@@ -1438,6 +1536,13 @@ func _end(win: bool, text: String) -> void:
 	summary = text
 
 func _upkeep(u:Dictionary) -> void:
+	if u.hp<=u.max_hp*0.35:
+		u.feats.desperate = 1
+	if _active.is_empty():
+		u.surrounded = false
+	elif not u.surrounded and _nearby(u.pos,145).size()>=2:
+		u.surrounded = true
+		u.feats.crowded += 1
 	for key in u.expiry.keys():
 		if u.expiry[key]<=tick:
 			u.shield -= u.shields.get(key,0)

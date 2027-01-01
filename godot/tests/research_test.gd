@@ -43,8 +43,14 @@ func campaign():
 		if not check(p.research.get("stage")=="spark","post-combat insight "+p.name): return
 		check(p.research.choices.size()==3 and not p.research.seen,"three research directions")
 		check(not s.start_research(p,"missing"),"reject invalid choice")
-		var direction="breaker" if i==0 else "self"
-		check(s.start_research(p,direction) and not s.start_research(p,"self"),"a single project")
+		var direction="second" if i==0 else "self"
+		var edited={}
+		if i==0:
+			edited=p.research.drafts.second.duplicate()
+			edited.condition="ready"
+			edited.move="leap"
+			Research.Invention.complete(p.research,edited)
+		check(s.start_research(p,direction,edited) and not s.start_research(p,"self"),"a single project")
 		check(p.research.autonomous==(i!=0),"direction delegated")
 		check(p.research.left>=21 and p.research.left<=30,"research length")
 	s.advance()
@@ -85,8 +91,8 @@ func campaign():
 
 func variations():
 	var s=school()
-	for key in Research.PATHS:
-		check(Research.PATHS[key][4] in s.skills and key in School.Modules.RECIPES,"complete blueprint "+key)
+	for key in Research.OLD_PROJECTS:
+		check(Research.OLD_PROJECTS[key][4] in s.skills and key in School.Modules.RECIPES,"legacy blueprint "+key)
 	for key in ["guardian","breaker","mirror"]:
 		var p=s.g.group[0].duplicate(true)
 		var feat={"guardian":"guards","breaker":"pushes","mirror":"blocks"}[key]
@@ -95,16 +101,21 @@ func variations():
 		Research.record(p,u,false,"패배",s.skills)
 		check(p.research.is_empty() and p.chronicle.totals.battles==1,"defeat retained without victory bonus")
 		Research.record(p,u,true,"물안개 수로",s.skills)
-		check(p.research.choices.front()==key,"history shapes shield recommendations "+key)
+		var plan=p.research.drafts.first
+		if key=="guardian": check(plan.condition=="crisis" and plan.target=="attacker","intercept a threat")
+		if key=="breaker": check(plan.effect=="push" and plan.area=="cone","push with a frontal sweep")
+		if key=="mirror": check(plan.condition=="blocked" and plan.attack=="riposte","counter the attacker")
 		if key=="guardian": check(Research.event_text(p.research.event).contains("7%"),"rescue scene preserves health")
-		check(Research.start(p,key),"select "+key)
+		check(Research.start(p,"first"),"select "+key)
 		var trained=p.duplicate(true)
 		for i in 5:
 			Research.advance(trained,[3,0,3],3,"shield")
 			Research.advance(p,[0,0,0],0,"rest")
 		check(trained.research.tier>p.research.tier and trained.research.lessons>0,"training quality matters")
 		var a=s.craft(trained)
-		check(a.archetype==key and a.tier==3,"produce expected modules")
+		check(a.composed and not a.has("archetype") and a.tier==3,"produce independent modules")
+		for axis in ["condition","target","move","attack","area","element","link"]:
+			check(a.modules[axis]==plan[axis],"respect "+axis)
 		for i in 10: Research.record(p,u,true,"기록",s.skills)
 		check(p.chronicle.mastery.bash==100,"mastery cap")
 	var new_p=s.g.group[0].duplicate(true)
@@ -127,10 +138,101 @@ func legacy():
 		for key in ["chronicle","research","ultimate"]: p.erase(key)
 	var other=School.new()
 	check(s.save_game(save) and other.resume(save),"legacy v10")
-	check(other.g.version==11 and other.g.guides.is_empty() and other.g.group[0].chronicle.totals.is_empty(),"upgrade")
+	check(other.g.version==12 and other.g.guides.is_empty() and other.g.group[0].chronicle.totals.is_empty(),"upgrade")
 	check(other.g.group[0].decks==s.g.group[0].decks,"preserve original skills")
 
+func edit_and_resume():
+	var s=school()
+	var p=s.g.group[0]
+	var sample={"hp":40,"max_hp":80,"cast_counts":{"bash":4,"chain":3,"fireball":5},
+		"feats":{"crowded":3,"magic":5,"blocks":5,"multi":4,"guards":2,"rescues":1,"ranged":12,"desperate":1},
+		"highlight":{"kind":"rescue","ally":"라울","hp":7,"tick":50}}
+	Research.record(p,sample,true,"첫 수로",s.skills)
+	var copy=School.new()
+	check(s.save_game(save) and copy.resume(save) and s.g==copy.g,"proposals and evidence survive save")
+	var r=p.research
+	var I=Research.Invention
+	var d=r.drafts.first.duplicate()
+	var seen={}
+	for condition in r.pool.condition:
+		d.condition=condition
+		I.complete(r,d)
+		for axis in I.AXES:
+			var count=I.options(r,d,axis).size()
+			check(count>0,"always at least one valid "+axis)
+			for step in count:
+				I.cycle(r,d,axis,1)
+				check(I.valid(r,d),"automatic repair "+condition+" "+axis)
+				var a=I.build(p,r,d,2,s.skills)
+				var m=a.modules
+				seen[I.signature(d)]=true
+				check(a.composed and m.condition==d.condition and m.area==d.area and m.move==d.move,"respect edits")
+				check(m.effects[1][0]==d.effect and m.effects==a.effects,"effect operands match")
+				check(m.cost>0 and m.cost<=70 and m.timing.recovery>=3,"affordable and usable")
+				check(School.Modules.describe(a).effects==a.desc,"displayable technique")
+				if m.target=="ally":
+					check(m.attack in ["heal","guard"] and d.effect in I.BUFF and m.area in ["party","circle","single"],"friendly effects only")
+				else: check(not d.effect in I.BUFF and m.area!="party","offensive effects only")
+	check(seen.size()>50,"one experienced combatant has over fifty distinct structural choices")
+	var invalid=r.drafts.first.duplicate()
+	invalid.condition="patient"
+	invalid.target="ally"
+	invalid.effect="poison"
+	check(not Research.start(p,"first",invalid) and r.stage=="spark","illegal support damage rejected without commitment")
+	d={"condition":"blocked","target":"source","attack":"spell","area":"chain","move":"blink","effect":"burn","element":"fire","link":"guard"}
+	if not check(Research.start(p,"first",d),"defense + magic + blink + chain + burn"): return
+	d.effect="poison"
+	check(r.design.effect=="burn","research freezes an independent copy")
+	for i in 5: Research.advance(p,[1,0,1],1,"shield")
+	p.ultimate=s.craft(p)
+	check(p.ultimate.modules.effects[1][0]=="burn" and p.ultimate.modules.area=="chain","edited combination reaches combat")
+	check(s.save_game(save) and copy.resume(save) and copy.g==s.g,"resume crafted combination")
+
+func independent_evidence():
+	var s=school()
+	var signatures={}
+	var axes={}
+	for i in 32:
+		# Same face, stats, weapon, seed, total damage and room. Only behaviour varies.
+		var p=s.g.group[0].duplicate(true)
+		var stats={"blocks":20 if i&1 else 0,"multi":14 if i&2 else 0,"dashes":14 if i&4 else 0,
+			"pushes":12 if i&8 else 0,"returns":20 if i&16 else 0,"damage":100}
+		for j in 2:
+			Research.record(p,{"hp":60,"max_hp":70,"feats":stats,"cast_counts":{"bash":1}},true,"같은 방",s.skills)
+		var d=p.research.drafts.first
+		signatures[Research.Invention.signature(d)]=true
+		for key in ["condition","move","area","effect"]:
+			if not axes.has(key): axes[key]={}
+			axes[key][d[key]]=true
+	for key in axes: check(axes[key].size()>=2,"behaviour independently affects "+key)
+	check(signatures.size()>10,"habit changes alone exceed the ten old recipes")
+	print("Same owner, different observations: ",signatures.size()," signatures")
+
+func legacy_eleven():
+	var s=school()
+	var g=s.g
+	g.version=11
+	var old={"weapon":"shield","stage":"work","path":"guardian","basis":"bash","magic":"","tier":1,"left":6,
+		"days":27,"elapsed":21,"lessons":0,"roll":5,"affinity":0,"effort":3,"seen":true,"autonomous":false,
+		"event":{"date":"3주","won":true,"highlight":{},"casts":2,"damage":17,"healing":0},"quote":"수호","seed":12}
+	g.group[0].research=old.duplicate(true)
+	g.group[1].research=old.duplicate(true)
+	g.group[1].research.stage="ready"
+	g.group[1].ultimate=s.craft(g.group[1])
+	g.group[1].ultimate.name="바다의 별"
+	g.group[2].research=old.duplicate(true)
+	g.group[2].research.stage="spark"
+	var copy=School.new()
+	check(s.save_game(save) and copy.resume(save),"resume v11")
+	copy.advance()
+	check(copy.g.group[0].ultimate.archetype=="guardian","finish previously paid project")
+	check(copy.g.group[1].ultimate==g.group[1].ultimate,"existing renamed skill unchanged")
+	check(copy.g.group[2].research.drafts.size()==3 and copy.start_research(copy.g.group[2],"self"),"uncommitted v11 inspiration receives new drafts")
+
 func _initialize():
+	edit_and_resume()
+	independent_evidence()
+	legacy_eleven()
 	campaign()
 	variations()
 	legacy()

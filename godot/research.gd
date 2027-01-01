@@ -2,7 +2,9 @@ extends RefCounted
 
 # Research rolls have their own stream. Browsing a dossier, replaying a room
 # and reloading a save cannot reroll a proposal or the world calendar.
-const PATHS = {
+const Invention=preload("res://invention.gd")
+# Used only to finish a v0.11 project that the director already committed to.
+const OLD_PROJECTS = {
 	"guardian":["수호 돌진","동료에게 빠르게 접근해 위협을 끊는다","협동","정신","rescue"],
 	"bastion":["불굴의 성역","여러 동료를 한꺼번에 감싸는 방벽을 연구한다","방어","기술","aegis"],
 	"mirror":["거울 방패","받아낸 충격을 적에게 돌려준다","판단","정신","riposte"],
@@ -32,7 +34,8 @@ const FEATS = {
 	"interrupts":"시전 차단","pushes":"밀쳐내기","returns":"후방 복귀","counters":"반격",
 	"ranged":"원거리 공격","healing":"회복량","controls":"행동 방해","combos":"연계",
 	"multi":"다중 적중","magic":"마법 시전","kills":"처치","ultimate":"궁극기 사용",
-	"assists":"대신 받은 공격","damage":"가한 피해","hits":"공격 적중"
+	"assists":"대신 받은 공격","damage":"가한 피해","hits":"공격 적중","closing":"근접 적중",
+	"crowded":"포위 경험","desperate":"빈사 경험","afflicted":"상태이상 추격","fallbacks":"후퇴 기동"
 }
 
 static func initialise(p:Dictionary, seed_value:int):
@@ -46,53 +49,11 @@ static func initialise(p:Dictionary, seed_value:int):
 	if not p.has("research"): p.research={}
 	if not p.has("ultimate"): p.ultimate={}
 
-static func preferences(p:Dictionary, skills:Dictionary) -> Dictionary:
-	var h=p.chronicle
-	var f=h.totals
-	var d=h.personality
-	var care=(d["동료애"]+d["희생정신"])*0.19
-	var force=(d["용기"]+d["공격성"])*0.19
-	var cautious=(120-d["공격성"])*0.27
-	var team=p.tactic=="hold"
-	var offense=p.tactic=="flank"
-	var magic=false
-	var heals=false
-	for id in p.known:
-		if id not in skills: continue
-		if skills[id].group=="magic": magic=true
-		if id in ["mend","drain"] or skills[id].element in ["light","nature"]: heals=true
-	var ranks={
-		"guardian":care+minf(55,15*f.get("rescues",0)+7*f.get("guards",0)+5*f.get("assists",0)+3*f.get("returns",0))+10*int(team),
-		"bastion":care+minf(42,f.get("guards",0)*4+f.get("blocked",0)*0.12)+8*int(team),
-		"mirror":cautious+minf(58,4*f.get("blocks",0)+8*f.get("counters",0))+6*int(team),
-		"breaker":force+minf(52,f.get("pushes",0)*8+f.get("dashes",0)*5)+9*int(offense),
-		"duel":force+minf(42,f.get("combos",0)*6+f.get("hits",0)*0.7)+7*int(offense),
-		"hunt":d["공격성"]*0.32+minf(46,f.get("kills",0)*5+f.get("clutch",0)*15)
-	}
-	if p.weapon=="bow":
-		ranks.erase("duel")
-		ranks.erase("breaker")
-		ranks.erase("guardian")
-		ranks.volley=force+minf(50,f.get("ranged",0)*3)+12
-	if magic or p.weapon in ["bow","staff"]:
-		ranks.bind=cautious+minf(45,6*f.get("controls",0)+10*f.get("interrupts",0))
-	if magic or p.weapon=="staff":
-		ranks.storm=force+minf(50,f.get("multi",0)*8+f.get("magic",0)*3)
-	if heals or p.weapon=="staff":
-		ranks.rescue=care+minf(52,f.get("healing",0)*0.27+f.get("rescues",0)*7)
-	for key in ranks:
-		var data=PATHS[key]
-		ranks[key]+=p.stats[data[2]]*1.7+int(p.talent==data[3])*7
-		if p.weapon=="shield" and key in ["guardian","mirror","breaker"]: ranks[key]+=8
-		if p.weapon=="dagger" and key in ["duel","hunt"]: ranks[key]+=14
-		if key=="breaker" and p.weapon in ["hammer","axe","spear"]: ranks[key]+=12
-		if p.weapon=="staff" and key in ["rescue","storm","bind"]: ranks[key]+=11
-	return ranks
-
 static func main_skill(p:Dictionary, skills:Dictionary, magic_only=false) -> String:
 	var best=""
 	var value=-1
 	for id in p.known:
+		if id not in skills: continue
 		var skill=skills[id]
 		if skill.group!="magic" and (magic_only or skill.group!=p.weapon): continue
 		var mastery=p.chronicle.mastery.get(id,0)
@@ -155,37 +116,60 @@ static func record(p:Dictionary, u:Dictionary, won:bool, date:String, skills:Dic
 				moment=recent
 				event=recent.highlight.kind
 				break
-	var ranks=preferences(p,skills)
-	var bonus={"rescue":"guardian","guard":"guardian","dash":"breaker","push":"breaker","combo":"duel","counter":"mirror","interrupt":"bind","clutch":"hunt","return":"bastion"}.get(event,"")
-	if event=="dash" and p.weapon=="dagger": bonus="duel"
-	if bonus in ranks: ranks[bonus]+=18
-	var ranked=ranks.keys()
-	ranked.sort_custom(func(a,b):return ranks[a]>ranks[b] if ranks[a]!=ranks[b] else str(a)<str(b))
-	var options=ranked.slice(0,3)
-	if event=="rescue" and "guardian" in ranks:
-		options=["guardian","bastion","mirror"]
-	elif p.weapon=="shield" and event not in ["combo","interrupt"] and ranks[ranked.front()]<=maxf(ranks.guardian,maxf(ranks.breaker,ranks.mirror))+25:
-		options=["guardian","breaker","mirror"]
-		options.sort_custom(func(a,b):return ranks[a]>ranks[b])
-	var subject=main_skill(p,skills)
-	p.research={"stage":"spark","seen":false,"choices":options,"event":moment.duplicate(true),"weapon":p.weapon,
-		"quote":CUES.get(event,CUES.practice),"basis":subject,"magic":main_skill(p,skills,true),
+	p.research={"stage":"spark","seen":false,"event":moment.duplicate(true),"weapon":p.weapon,
+		"quote":CUES.get(event,CUES.practice),"basis":main_skill(p,skills),
 		"seed":int(h.salt)^int(h.totals.battles*397)^int(h.totals.get("damage",0))}
+	propose(p,skills)
+
+static func propose(p,skills):
+	var r=p.research
+	r.pool=Invention.new().collect(p,r,skills)
+	# Select the most practised icon within each unlocked element.
+	r.icons={}
+	for id in skills:
+		var key=skills[id].element
+		if not key in r.pool.element: continue
+		if not r.icons.has(key) or p.chronicle.mastery.get(id,0)>p.chronicle.mastery.get(r.icons[key],0):
+			r.icons[key]=id
+	r.choices=["first","second","third"]
+	r.drafts={}
+	for key in r.choices:
+		r.drafts[key]=Invention.complete(r,{},r.drafts.values())
+
+static func subject(r):
+	if r.has("design"):
+		var study=Invention.ATTRIBUTE[r.design.attack]
+		return [Invention.title(r.design),Invention.summary(r.design),study[0],study[1],r.icons[r.design.element]]
+	return OLD_PROJECTS[r.path]
+
+static func upgrade(p,skills):
+	var r=p.research
+	if r.get("stage")=="spark" and not r.has("drafts"): propose(p,skills)
 
 static func skip(p:Dictionary) -> bool:
 	if p.ultimate or p.research.get("stage")!="spark": return false
 	p.research={"stage":"seeking","after":p.chronicle.totals.battles,"seen":true}
 	return true
 
-static func start(p:Dictionary, direction:String) -> bool:
+static func start(p:Dictionary, direction:String, edited:Dictionary={}) -> bool:
 	var r=p.research
 	if p.ultimate or r.get("stage")!="spark" or (direction!="self" and direction not in r.choices): return false
 	var rng=RandomNumberGenerator.new()
 	rng.seed=r.seed
 	var index=0 if rng.randf()<0.77 else rng.randi_range(1,2)
+	var choice=r.choices[index] if direction=="self" else direction
+	if direction=="self" and not edited.is_empty(): return false
+	var design=edited if edited else r.drafts[choice]
+	if not Invention.valid(r,design): return false
 	r.autonomous=direction=="self"
-	r.path=r.choices[index] if r.autonomous else direction
-	var path=PATHS[r.path]
+	r.path=choice
+	r.design=design.duplicate(true)
+	r.basis=r.icons[r.design.element]
+	r.evidence={}
+	for axis in Invention.AXES: r.evidence[axis]=Invention.reason(r,r.design,axis)
+	r.erase("drafts")
+	r.erase("pool")
+	var path=subject(r)
 	r.days=rng.randi_range(21,30)
 	r.left=r.days
 	r.elapsed=0
@@ -200,13 +184,14 @@ static func start(p:Dictionary, direction:String) -> bool:
 static func advance(p:Dictionary, buildings:Array, teachers:int, course:String) -> bool:
 	var r=p.research
 	if r.get("stage")!="work": return false
-	var matching=course==r.weapon or (r.path in ["storm","rescue","bind"] and course in ["control","faith","spirit"]) or course=="field"
+	var magic=r.design.attack in ["heal","spell"] if r.has("design") else r.path in ["storm","rescue","bind"]
+	var matching=course==r.weapon or (magic and course in ["control","faith","spirit"]) or course=="field"
 	if matching: r.lessons+=1
 	r.elapsed+=mini(7,r.left)
 	r.effort+=mini(4,teachers)*2+buildings[0]+buildings[2]+(3 if matching else 0)
 	r.left=maxi(0,r.left-7)
 	if r.left: return false
-	var score=p.stats[PATHS[r.path][2]]*2+r.roll+r.effort+r.affinity*9+int(p.chronicle.mastery.get(r.basis,0)*0.25)
+	var score=p.stats[subject(r)[2]]*2+r.roll+r.effort+r.affinity*9+int(p.chronicle.mastery.get(r.basis,0)*0.25)
 	r.tier=3 if score>=64 else (2 if score>=42 else 1)
 	r.stage="ready"
 	r.seen=false

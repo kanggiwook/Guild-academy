@@ -26,7 +26,7 @@ func _process(dt):
 
 func _draw():
 	buttons.clear()
-	if mode not in ["research","records","naming"]: past_member={}
+	if mode not in ["research","records","naming","blueprint"]: past_member={}
 	match mode:
 		"title","settings","confirm","start": title()
 		"recruit": recruitment()
@@ -35,7 +35,7 @@ func _draw():
 		"module":
 			catalogue()
 			module_detail()
-		"research","records","naming": workshop()
+		"research","records","naming","blueprint": workshop()
 		"guild": guild()
 		"buildings": admin()
 		"archive","alumnus": archive()
@@ -65,6 +65,7 @@ func _input(event):
 				"guild","buildings","archive","skills": home()
 				"alumnus": mode="archive"
 				"module": mode="skills"
+				"blueprint": go("research")
 				"research","records": finish_view()
 				"battle": paused=not paused
 		return

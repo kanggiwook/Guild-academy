@@ -14,12 +14,13 @@ const TACTICS = {"adaptive":"균형", "flank":"측면 돌파", "kite":"거리 �
 const PATHS = {"royal":"왕립 길드", "north":"북부 길드", "east":"동부 탐사단", "teacher":"아카데미 교관", "hero":"소속 모험가"}
 const JOBS = [["밀수단의 숨은 부두","수문 아래의 울음","무너진 둑길"],["빛바랜 석판","묻힌 제단","발굴대의 실종"],["봉화대 탈환","눈보라 속 발자국","빙벽의 동굴"],["방벽 재건","황혼의 초소","고성의 지하실"]]
 const VETS = [["에르만","shield",139,"hold"],["리엔","bow",140,"kite"],["이리스","staff",141,"adaptive"],["표르","axe",142,"flank"]]
-const SAVE_PATH = "user://guild_11.save"
+const SAVE_PATH = "user://guild_12.save"
+const V11 = "user://guild_11.save"
 const PREVIOUS = "user://guild_10.save"
 const LEGACY = "user://guild_09.save"
 
 static func has_save_file():
-	return FileAccess.file_exists(SAVE_PATH) or FileAccess.file_exists(PREVIOUS) or FileAccess.file_exists(LEGACY)
+	return FileAccess.file_exists(SAVE_PATH) or FileAccess.file_exists(V11) or FileAccess.file_exists(PREVIOUS) or FileAccess.file_exists(LEGACY)
 
 var g = {}
 var skills = {}
@@ -42,11 +43,11 @@ func save_game(path=SAVE_PATH):
 	return DirAccess.rename_absolute(path+".tmp",path) == OK
 
 func resume(path=SAVE_PATH):
-	if path==SAVE_PATH and not FileAccess.file_exists(path): path=PREVIOUS if FileAccess.file_exists(PREVIOUS) else LEGACY
+	if path==SAVE_PATH and not FileAccess.file_exists(path): path=V11 if FileAccess.file_exists(V11) else (PREVIOUS if FileAccess.file_exists(PREVIOUS) else LEGACY)
 	var file = FileAccess.open(path, FileAccess.READ)
 	if not file: return false
 	var data = file.get_var()
-	if not data is Dictionary or data.get("version") not in [9,10,11]: return false
+	if not data is Dictionary or data.get("version") not in [9,10,11,12]: return false
 	var people=data.roster+data.group
 	for item in data.alumni: people.append(item.p)
 	for offer in data.offers+[data.trip]:
@@ -55,7 +56,8 @@ func resume(path=SAVE_PATH):
 		Loadout.migrate(p,skills,WEAPONS)
 		Research.initialise(p,data.seed)
 	if not data.has("guides"): data.guides={}
-	data.version=11
+	for p in people+data.guides.values(): Research.upgrade(p,skills)
+	data.version=12
 	g = data
 	return true
 
@@ -69,7 +71,7 @@ func shuffle_copy(list):
 	return values
 
 func new_game(seed_value):
-	g = {"version":11,"guides":{},"seed":seed_value,"year":1,"week":1,"gold":300,"renown":0,"quota":0,"group":[],"roster":[],"alumni":[],"world":[1,2,2,3],"trade":[50,50,50,50],"trust":[50,50,50,50],"pending":{},"used":[],"log":[],"build":[0,0,0],"event":{},"trip":{},"selected":[],"attempt":0,"offers":[],"paths":[]}
+	g = {"version":12,"guides":{},"seed":seed_value,"year":1,"week":1,"gold":300,"renown":0,"quota":0,"group":[],"roster":[],"alumni":[],"world":[1,2,2,3],"trade":[50,50,50,50],"trust":[50,50,50,50],"pending":{},"used":[],"log":[],"build":[0,0,0],"event":{},"trip":{},"selected":[],"attempt":0,"offers":[],"paths":[]}
 	intake()
 
 func intake():
@@ -421,11 +423,13 @@ func record_encounter(success,units):
 		Research.record(person,u,success,location,skills)
 		if not inspired and person.research.get("stage")=="spark":
 			if u.get("veteran",false): Research.start(person,"self")
-			else: log_entry(person.name+"  ·  고유기 연구에 대한 영감을 얻었다.")
+			else:
+				Research.Invention.diversify(person.research,g.group.filter(func(other):return other.id!=person.id))
+				log_entry(person.name+"  ·  고유기 연구에 대한 영감을 얻었다.")
 
-func start_research(person,choice):
-	if not Research.start(person,choice): return false
-	log_entry("%s  ·  %s 연구 시작 (%d일)"%[person.name,Research.PATHS[person.research.path][0],person.research.days])
+func start_research(person,choice,edited={}):
+	if not Research.start(person,choice,edited): return false
+	log_entry("%s  ·  %s 연구 시작 (%d일)"%[person.name,Research.subject(person.research)[0],person.research.days])
 	return true
 
 func progress_research(field_ids):
@@ -443,16 +447,19 @@ func progress_research(field_ids):
 				entry.history.push_front("%d기 %d주   %s 창안"%[g.year,g.week,p.ultimate.name])
 		log_entry(p.name+"  ·  고유 궁극기 ‘"+p.ultimate.name+"’ 창안")
 
-func craft(p):
-	var r=p.research
-	var data=Research.PATHS[r.path]
+func _finish_old_project(p,r):
+	var data=Research.OLD_PROJECTS[r.path]
 	var source=skills.get(r.basis,skills[data[4]])
 	if r.path in ["storm","rescue","bind"] and r.magic in skills: source=skills[r.magic]
 	var tag=source.element if source.group=="magic" else r.weapon
 	var pattern=skills[data[4]]
 	var base={"id":"ult_"+p.id,"owner":p.id,"name":p.name+"의 "+data[0].replace("의 "," "),
 		"group":r.weapon,"element":tag,"idx":pattern.idx,"fx":pattern.fx,"hue":source.hue}
-	var created=Modules.ultimate(base,r.path,r.tier)
+	return Modules.ultimate(base,r.path,r.tier)
+
+func craft(p):
+	var r=p.research
+	var created=Research.Invention.build(p,r,r.design,r.tier,skills) if r.has("design") else _finish_old_project(p,r)
 	# Derive a personal refinement from the student's own record. The
 	# refinement changes executable modules, not only the generated name.
 	var stats=p.stats

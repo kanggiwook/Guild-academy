@@ -99,7 +99,8 @@ func configure(events: Array, units: Array, frames: Array, catalog: Dictionary) 
 		var unit = actors[e.from]
 		var skill: Dictionary = active_skills[e.from].get(e.skill,catalog.get(e.skill,{}))
 		var id: String = e.skill
-		var ultimate: bool = e.get("ultimate",false) or id.begins_with("ult_")
+		var ultimate: bool = e.get("ultimate",false) or skill.get("ultimate",false) or id.begins_with("ult_")
+		var composed: bool = ultimate and skill.get("composed",false)
 		var passive: bool = e.kind=="passive" or id=="trait"
 		var basic: bool = id.is_empty() and not passive
 		var reaction: bool = id in ["riposte","thorn"] and not e.get("cast_id",0) and e.kind=="attack"
@@ -109,7 +110,7 @@ func configure(events: Array, units: Array, frames: Array, catalog: Dictionary) 
 		var origin: Vector2 = e.get("origin",hit_frame[e.from].pos)
 		var target: Vector2 = hit_frame[e.to].pos
 		var modules = skill.get("modules",{})
-		var motion: String = e.get("motion","")
+		var motion: String = e.get("motion",modules.get("timing",{}).get("motion",""))
 		if motion.is_empty() or (basic and unit.side==0):
 			motion = _motion(skill,unit)
 		# Match the alternate baked sword poses to the actual blade path.
@@ -119,20 +120,28 @@ func configure(events: Array, units: Array, frames: Array, catalog: Dictionary) 
 			motion = "smash"
 		elif id in ["cleave","crescent","scissor"]:
 			motion = "slash"
-		var fx: String = skill.get("fx","")
+		var fx: String = "" if composed else skill.get("fx","")
 		var area: String = modules.get("area","single")
 		var radius: float = modules.get("radius",0)
 		var buff: bool = e.kind in ["heal","shield"] or (e.kind=="cast" and (motion in ["guard","heal"] or area in ["self","party"]))
 		var bolt: bool = not buff and (motion=="shoot" or id in FLYING or unit.species=="shaman")
-		var rain: bool = id in FALLING or (fx=="rain" and id!="fireball")
+		var rain: bool = not composed and (id in FALLING or (fx=="rain" and id!="fireball"))
 		var repeated: bool = not lead and e.tick > seen[key].event.tick
+		var tags := _tags(modules) if composed else []
+		var aftershock := false
+		if repeated and "aftershock" in tags:
+			for effect in modules.get("effects",[]):
+				if effect[0]=="aftershock" and e.tick==seen[key].event.tick+effect[2]:
+					aftershock = true
 		var tick_damage := reaction
 		if repeated:
 			tick_damage = id in ["venom","rend"]
 			for action in modules.get("effects",skill.get("effects",[])):
 				if action[0] in DOT and e.tick-seen[key].event.tick>modules.get("timing",{}).get("interval",0)*(modules.get("hits",1)-1):
 					tick_damage = true
-		var windup: float = e.get("windup",0)
+			if composed and e.tick-seen[key].event.tick>modules.get("timing",{}).get("interval",0)*(modules.get("hits",1)-1):
+				tick_damage = tags.any(func(tag): return tag in DOT)
+		var windup: float = e.get("windup",modules.get("timing",{}).get("windup",0))
 		if windup <= 0:
 			windup = 3.5 if bolt else 2.4
 		if repeated:
@@ -157,6 +166,9 @@ func configure(events: Array, units: Array, frames: Array, catalog: Dictionary) 
 		var accent := Color(palette[2]).lerp(tint,.35 if ultimate else .08)
 		var signature: int = int(id.hash()%997)
 		var cue = {
+			"composed":composed,"aftershock":aftershock,"condition":modules.get("condition","ready"),"tags":tags,"attack":modules.get("attack","strike"),
+			"move":modules.get("move","stand"),"hits":maxi(1,modules.get("hits",1)),
+			"landing":hit_frame[e.from].pos,
 			"event":e,"id":id,"recipe":skill.get("archetype",""),"reach":modules.get("reach",0),"name":skill.get("name",""),"fx":fx,"motion":motion,"element":element,
 			"lead":lead,"secondary":not lead and not repeated,"repeat":repeated,"dot":tick_damage,
 			"ultimate":ultimate,"basic":basic,"passive":passive,"buff":buff,"rain":rain,"bolt":bolt,
@@ -192,7 +204,7 @@ func sample(time: float, view: Rect2) -> Dictionary:
 			flashes[e.to] = 1.0-age/1.45
 			if e.amount>=18 or cue.ultimate:
 				kick = maxf(kick,(5 if cue.ultimate else 2.9)*flashes[e.to])
-		if cue.passive or cue.secondary or cue.dot:
+		if cue.passive or cue.secondary or cue.dot or cue.aftershock:
 			continue
 		var clock: float = time-(e.tick-cue.flight)
 		if clock>2.25:
@@ -208,9 +220,18 @@ func sample(time: float, view: Rect2) -> Dictionary:
 			"smash": variant=1
 			"slash": variant=2
 		var leap := 0.0
-		if cue.id in ["vault","overhead","chop","slam","splitRock","timber"] or (cue.ultimate and cue.motion=="smash"):
+		var opacity := 1.0
+		var teleport = null
+		if cue.composed and cue.lead and cue.move=="leap":
+			var progress := clampf(age+1,0,1)
+			leap = 42*4*progress*(1-progress)
+		elif cue.composed and cue.lead and cue.move=="blink":
+			opacity = absf(clampf(age+1,0,1)*2-1)
+			if age>=-1 and age<0:
+				teleport = cue.origin if age<-.5 else cue.landing
+		elif cue.id in ["vault","overhead","chop","slam","splitRock","timber"] or (cue.ultimate and not cue.composed and cue.motion=="smash"):
 			leap = sin(PI*clampf(-clock/warm,0,1))*(26 if cue.ultimate else 12)
-		poses[e.from] = {"phase":phase,"variant":variant,"weight":weight,"lift":leap,
+		poses[e.from] = {"phase":phase,"variant":variant,"weight":weight,"lift":leap,"opacity":opacity,"teleport":teleport,
 			"direction":cue.target.x-cue.release.x}
 	return {"visible":visible,"poses":poses,"flashes":flashes,"kick":kick}
 
@@ -306,6 +327,13 @@ func floor_pass(canvas: Node2D, cues: Array, time: float, positions: Dictionary)
 				var d := Vector2.from_angle(i*TAU/5+time*.35)
 				_star(p+d*Vector2(29,13)-Vector2(0,10+fmod(t*45+i*9,45)),2+t*2,_light,t)
 		if age>=2.6:
+			continue
+		if c.composed:
+			if c.lead:
+				if age<0:
+					_trigger(c,c.origin,t)
+				_aim(c,t,a)
+				_travel(c,age)
 			continue
 		if c.area=="circle" or c.rain or c.id in BURST or c.ultimate:
 			var r := clampf(c.radius,38,130)
@@ -640,6 +668,276 @@ func _finisher(c: Dictionary, p: Vector2, age: float, a: float) -> void:
 			_pillar(p+Vector2(0,19),age,32,157)
 
 
+# Collect visual tags once. The effect tuple order still belongs to the
+# simulator, and a rider may have already been folded into the same list.
+static func _tags(modules: Dictionary) -> Array:
+	var result := []
+	var actions: Array = modules.get("effects",[]).duplicate()
+	var rider = modules.get("rider",[])
+	if rider:
+		actions.append(rider)
+	for action in actions:
+		if action is Array and not action.is_empty() and action[0] not in result:
+			result.append(action[0])
+	return result
+
+
+# A small sign at the caster's feet identifies why the skill triggered.
+func _trigger(c: Dictionary, p: Vector2, progress: float) -> void:
+	var tone := Color(_light,progress*.74+.25)
+	var core := p+UP*7
+	match c.condition:
+		"ally_low","danger","patient","crisis","hurt","desperate":
+			_rect(core-Vector2(3,12),6,24,tone)
+			_rect(core-Vector2(11,3),22,6,tone)
+		"blocked","interrupt","marked":
+			_ring(core,12,.96,tone,2)
+			_kite(core+Vector2(-9,9),core+Vector2(9,-9),3,tone)
+		"crowd","flanked","close":
+			for i in 4:
+				var d := Vector2.from_angle(i*TAU/4+progress)
+				_kite(core+d*23,core+d*7,4,tone,.37)
+		"execute","finish","casting":
+			for k in [-1,1]:
+				_kite(core-Vector2(k*10,10),core+Vector2(k*10,10),3,tone)
+		_:
+			_star(core,8,tone)
+
+
+# The targeting marks use the same world-space radius as the encounter.
+# In particular a cone starts at the landing point, not the first victim.
+func _aim(c: Dictionary, t: float, fade: float) -> void:
+	var p: Vector2 = c.landing
+	var q: Vector2 = c.target
+	var d := p.direction_to(q)
+	if d == Vector2.ZERO:
+		d = Vector2.RIGHT
+	var n := d.orthogonal()
+	var r := maxf(10,c.radius)
+	var lead := minf(1,.18+t)
+	var tone := Color(_color,lead*fade*.8)
+	match c.area:
+		"cone":
+			for side in [-1,1]:
+				var edge := d.rotated(side*PI/3)
+				_line(p,p+edge*r,tone,2)
+				_kite(p+edge*(r-12),p+edge*(r+2),4,tone)
+			_ring(p,r,1,tone,2,d.angle()-PI/3,TAU/3)
+			_ring(p,r*t,1,Color(_light,.35*fade),2,d.angle()-PI/3,TAU/3)
+		"line":
+			var reach := maxf(c.reach,p.distance_to(q))
+			for side in [-1,1]:
+				var start : Vector2 = p+n*r*side
+				_line(start,start+d*reach,tone,2)
+				for i in 4:
+					var arrow : Vector2 = start+d*reach*fposmod(t*.65+i*.25,1)
+					_kite(arrow-d*11,arrow+d*3,4,tone,.75)
+		"chain":
+			_ring(q,29,.5,tone,2)
+			for i in 7:
+				var node := p.lerp(q,fposmod(t*.75+i/7.0,1))
+				_ring(node,4,.68,Color(_light,fade*.8),1)
+		"circle":
+			_sigil(q,r,.74*fade,t*.87,true)
+			_ring(q,r,1.0,Color(_color,fade*.48),2)
+		"party","self":
+			_sigil(p,46,fade,t*.8,true)
+			if p.distance_to(q)>32:
+				_kite(p,q,3,Color(_light,.49*fade))
+		_:
+			for i in 4:
+				var aim := t*.65+PI*i*.5
+				var dist := 25+18*(1-t)
+				_ring(q,dist,.72,tone,3,aim,.84)
+				_kite(q+Vector2.from_angle(aim)*(dist+8),q+Vector2.from_angle(aim)*(dist-6),3,tone)
+
+
+func _travel(c: Dictionary, age: float) -> void:
+	var a: Vector2 = c.origin
+	var b: Vector2 = c.landing
+	var d := a.direction_to(b)
+	var n := d.orthogonal()
+	var fade := clampf(1-age*.55,0,1)
+	var t := clampf(1+age,0,1)
+	if age < -1.35 or fade<=0 or a.distance_squared_to(b)<16:
+		return
+	match c.move:
+		"leap":
+			for i in 13:
+				var x := t*i/12.0
+				var p := a.lerp(b,x)+UP*(17+42*4*x*(1-x))
+				_rect(p,3,3,Color(_light,fade*(.28+i*.06)))
+				if i%4==3:
+					_star(p,4,_color,fade)
+			if age>=0:
+				_ring(b,18+age*31,.38,Color(_light,fade),3)
+		"blink":
+			for point in [a,b]:
+				_ring(point+UP*24,27,.57,Color(_color,fade),2,t*TAU,PI*1.75)
+				for i in 8:
+					var h := fposmod(11*i+t*47,54)
+					var p : Vector2 = point+Vector2(sin(i*33)*14,-h)
+					_rect(p,2+(i%3),9,Color(_light,fade))
+					_star(p,2,_color,fade*.72)
+		"dash","intercept","break","retreat":
+			for j in [-1,0,1]:
+				var start : Vector2 = a+UP*21+n*j*9
+				var end : Vector2 = start.lerp(b+UP*21+n*j*6,t)
+				_kite(start,end,5,Color(_edge,fade*.64),.84)
+				_line(start,end,Color(_light,fade*.84),2)
+			if c.move=="intercept":
+				_ward(b+UP*20,age,false,c.seed)
+			elif c.move=="break":
+				_crescent(a.lerp(b,t)+UP*16,25,d.angle(),2.5,8,fade)
+			elif c.move=="retreat":
+				_ring(a,12+t*28,.42,Color(_color,fade),2)
+
+
+# Each control or support sign occupies its own part of the target. These
+# are short contact accents, not a second clock for status durations.
+func _status_signs(c: Dictionary, p: Vector2, age: float) -> void:
+	var fade := clampf((5.7-age)*.45,0,1)
+	if age<.5 or fade<=0:
+		return
+	var feet := p+Vector2(0,21)
+	var angle := age*1.9
+	var gold := Color("ffe67b",fade)
+	var shade := Color(_color,fade)
+	for tag in c.tags:
+		if tag in ["ward","brace","barrier","party"] and c.event.kind!="shield":
+			continue
+		if c.buff and tag in ["stun","root","push","pull","slow","sunder","delay","weaken","aftershock","mark","bleed","poison","burn"]:
+			continue
+		match tag:
+			"stun":
+				var top := p+UP*36
+				_ring(top,18,.32,gold,1)
+				for j in 3:
+					var q := top+Vector2.from_angle(angle+j*TAU/3)*Vector2(18,6)
+					_star(q,5,gold,fade)
+			"root","bind":
+				for j in 6:
+					var root := feet+Vector2.from_angle(j*PI/3)*Vector2(22,8)
+					_kite(root,root.lerp(p,.42)+UP*11,4,Color("6ddc74",fade))
+				_ring(feet+UP*4,21,.39,Color("c3ff8e",fade),3)
+			"push","pull":
+				var d: Vector2 = c.origin.direction_to(c.target)*(-1 if tag=="pull" else 1)
+				for i in 3:
+					var q := p+d*(i*8+age*9)
+					for side in [-1,1]:
+						_line(q,q+d.orthogonal()*side*8-d*7,shade,3)
+			"sunder":
+				for side in [-1,1]:
+					var q := p+Vector2(side*(13+age*2.8),-7+age*1.4)
+					_kite(q+UP*12,q-UP*13,7,Color("ed7e42",fade),.3)
+					_line(q+UP*10,q+Vector2(-side*4,6),gold,2)
+			"mark":
+				var top := p+UP*34
+				_ring(top,9,1,Color("ff5c42",fade),2)
+				for j in 4:
+					var d := Vector2.from_angle(j*PI/2)
+					_line(top+d*5,top+d*14,gold,2)
+			"delay":
+				var top := p+UP*37
+				_ring(top,10,1,Color("ff8962",fade),3)
+				_line(top+Vector2(7,-7),top+Vector2(-7,7),gold,3)
+			"weaken":
+				for i in 3:
+					var q := p+Vector2(21,6-i*9+fposmod(age*8,11))
+					for side in [-1,1]:
+						_line(q,q+Vector2(side*7,-7),Color("e6a3ff",fade),3)
+			"aftershock":
+				_ring(feet,31-age*4,.56,shade,2)
+				_ring(feet,26-age*3,.56,gold,2,-angle,3.3)
+			"slow","chill":
+				var q := p+Vector2(23,-18)
+				_ring(q,11,1,Color("94e8ff",fade),2)
+				_line(q,q+UP*7,Color(WHITE,fade),2)
+				_line(q,q+Vector2.from_angle(age*.6)*9,Color("94e8ff",fade),2)
+			"burn","bleed","poison":
+				for i in 5:
+					var rise := fposmod(i*7+age*10,36)
+					var q := p+Vector2((i-2)*10,21-rise)
+					if tag=="burn":
+						_kite(q,q+Vector2(sin(angle+i)*6,-17),5,Color("ff5628",fade),.32)
+						_kite(q,q+UP*9,3,gold,.28)
+					elif tag=="bleed":
+						var drop := q+Vector2(0,2*rise-30)
+						_kite(drop,drop+Vector2(0,10),3,Color("ff3251",fade),.74)
+					else:
+						_ring(q,3+i%3,1,Color("9dff4e",fade),2)
+						_rect(q-UP,2,2,Color(WHITE,fade))
+			"barrier","ward","brace","party":
+				for j in 4:
+					var turn := j*TAU/4+age*.13
+					_ring(p,32,1,shade,3,turn,1.17)
+					_kite(p+Vector2.from_angle(turn)*28,p+Vector2.from_angle(turn)*37,3,gold)
+			"quicken","refresh","haste","empower","inspire","rally":
+				var strength: bool = tag in ["empower","inspire","rally"]
+				for i in 3:
+					var q := p+Vector2(-23,21-i*9-fposmod(age*7,11))
+					for signum in [-1,1]:
+						_line(q,q+Vector2(signum*7,6),gold if strength else shade,3 if strength else 2)
+				if strength:
+					_kite(p+Vector2(23,9),p+Vector2(23,-26),6,gold,.8)
+			"thorns","thorn":
+				for j in 12:
+					var d := Vector2.from_angle(j*PI/6+age*.18)
+					_kite(p+d*23,p+d*36,4,Color("c3ff8e",fade),.18)
+
+
+func _composed_strike(c: Dictionary, p: Vector2, age: float, a: float) -> void:
+	var from: Vector2 = c.landing+UP*24
+	var d := from.direction_to(p)
+	if d==Vector2.ZERO:
+		d=Vector2.RIGHT
+	var n := d.orthogonal()
+	var r := minf(c.radius,44+age*48)
+	match c.area:
+		"cone":
+			for j in range(-4,5):
+				var ray := d.rotated(j*PI/12)
+				_kite(from+ray*9,from+ray*r,9*a,Color(_edge,a*.72),.77)
+				_kite(from+ray*16,from+ray*r,4*a,Color(_light,a),.81)
+		"line":
+			for j in [-1,0,1]:
+				var q : Vector2 = from+n*j*c.radius*.55
+				var end: Vector2 = q+d*minf(c.reach,from.distance_to(p)+50*age)
+				_kite(q,end,7*a,Color(_edge,a),.81)
+				_line(q,end,Color(_light,a),2)
+		"circle":
+			for j in 3:
+				_crescent(p,r,age+j*TAU/3,1.93,9*a,a,.7)
+		"chain":
+			_thunder(from,p,age,a,2.4)
+		"party","self":
+			for side in [-1,1]:
+				for i in 4:
+					var start := p+Vector2(side*14,i*4)
+					var tip := p+Vector2(side*(59-i*4),-37+i*12-age*4)
+					_kite(start,tip,6*a,Color(_color,a))
+					_kite(start,tip,3*a,Color(WHITE,a))
+	match c.attack:
+		"spell":
+			_pillar(p+Vector2(0,14),age,17,108)
+		"burst":
+			for i in range(mini(c.hits,6)):
+				var edge := d.rotated(PI*i/c.hits+age*.53)
+				_kite(p-edge*47,p+edge*47,5*a,Color(_light,a))
+		"guard","riposte":
+			_ward(p,age,false,c.seed)
+			if c.attack=="riposte":
+				_thunder(from,p,age,a,2.2)
+		"heal","drain":
+			_star(p,15*a,_light,a)
+			if c.attack=="drain":
+				_star(p.lerp(from,1-a),10*a,_color,a)
+		"shot":
+			_kite(c.release+UP*24,p+d*26,6*a,Color(_light,a*.74),.86)
+		_:
+			_crescent(p,37+age*5,age*1.7+d.angle(),3.4,10*a,a)
+
+
 func _ultimate(c: Dictionary, p: Vector2, age: float) -> void:
 	if age<0:
 		var t := clampf(1+age/maxf(c.windup,.1),0,1)
@@ -652,7 +950,10 @@ func _ultimate(c: Dictionary, p: Vector2, age: float) -> void:
 	var base := p+Vector2(0,19)
 	_ring(base,38+age*18,.51,Color(_light,a),4*a)
 	_ring(base,29+age*18,.51,Color(_edge,a),2)
-	_finisher(c,p,age,a)
+	if c.composed:
+		_composed_strike(c,p,age,a)
+	else:
+		_finisher(c,p,age,a)
 	if c.recipe in ["guardian","duel","hunt","storm","bind"]:
 		for j in 3:
 			_crescent(p,56+age*7,age*1.38+j*TAU/3,2.14,13*a,a,.8)
@@ -679,12 +980,19 @@ func front_pass(canvas: Node2D, cues: Array, time: float, positions: Dictionary)
 			if age>=0 and age<4 and c.lead:
 				_ring(target,13+age*5,1,Color(_color,1-age*.25),2)
 			continue
-		if c.dot:
+		if c.dot and not c.aftershock:
 			if age>=0:
 				_impact(target,direction,age,8,c.seed)
 			continue
 		if c.ultimate and c.lead:
 			_ultimate(c,target,age)
+		if c.aftershock:
+			if age>=0 and age<2:
+				_ring(target,10+age*29,.89,Color(_light,1-age*.5),4)
+				_impact(target,direction,age,21,c.seed)
+			continue
+		if c.composed and not c.repeat:
+			_status_signs(c,positions[e.to]+UP*22,age)
 		if c.buff:
 			if age> -1 and age<5:
 				_ward(positions[e.to]+UP*25,age,e.kind=="heal",c.seed)

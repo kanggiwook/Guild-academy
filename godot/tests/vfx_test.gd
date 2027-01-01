@@ -29,7 +29,9 @@ func _boot():
 	for archetype in Modules.RECIPES:
 		var skill = {"id":"ult_"+archetype,"name":"시험","group":"sword","hue":"#ff8842","element":"fire"}
 		techniques.append(Modules.ultimate(skill,archetype))
-	_check(techniques.size()>=240,"missing skill records")
+	for i in 42:
+		techniques.append(_composed_case(i))
+	_check(techniques.size()>=282,"missing skill records")
 	canvas.draw.connect(_draw_all)
 	root.add_child(canvas)
 	await process_frame
@@ -55,6 +57,9 @@ func _draw_all():
 			"amount":18,"origin":positions.ally,"windup":ctx.timing.windup,"motion":ctx.timing.motion}
 		var other = event.duplicate()
 		other.to = "ally"
+		if skill.get("composed",false) and ctx.move!="stand":
+			event.origin-=Vector2(55,21)
+			other.origin=event.origin
 		var events = [event,other]
 		var untouched = events.duplicate(true)
 		var fx = Vfx.new()
@@ -63,6 +68,17 @@ func _draw_all():
 		_check(hit.visible.size()==2 and hit.visible[0].lead and hit.visible[1].secondary,skill.id+" multi-target")
 		_check(hit.visible[0].ultimate==ult,skill.id+" ultimate")
 		var primary = hit.visible[0]
+		if skill.get("composed",false):
+			_check(primary.composed and primary.recipe.is_empty(),skill.id+" fell back to old recipe")
+			_check(primary.area==ctx.area and primary.move==ctx.move and primary.attack==ctx.attack,skill.id+" axes")
+			_check(ctx.effects[1][0] in primary.tags,skill.id+" effect lost")
+			_check(not ctx.rider or ctx.rider[0] in primary.tags,skill.id+" rider lost")
+			var mid = fx.sample(6.5,FIELD).poses.ally
+			if ctx.move=="leap":
+				_check(mid.lift>35 and hit.poses.ally.lift==0,skill.id+" leap trajectory")
+			if ctx.move=="blink":
+				_check(mid.teleport==positions.ally and hit.poses.ally.teleport==null,skill.id+" instant relocation")
+				_check(mid.opacity<.1 and hit.poses.ally.opacity==1,skill.id+" blink")
 		var release_at = 7.0-primary.flight
 		var release = fx.sample(release_at,FIELD)
 		_check(release.poses.ally.phase==3,skill.id+" contact / release frame")
@@ -84,3 +100,20 @@ func _draw_all():
 			fx.front_pass(canvas,cue.visible,at,positions)
 		_check(fx.sample(7,FIELD)==hit and events==untouched,skill.id+" replay drift")
 		rendered+=1
+
+# Deliberately cross the independent axes. Changing only the element, control
+# sign or movement must not require a matching historical archetype.
+static func _composed_case(i: int) -> Dictionary:
+	var areas = ["single","cone","chain","circle","line","party"]
+	var moves = ["leap","blink","stand","dash","intercept","break","retreat"]
+	var tags = ["stun","root","slow","poison","sunder","push","bleed","burn","ward","barrier","quicken","empower","thorns","pull","mark","delay","weaken","aftershock","inspire"]
+	var attacks = ["strike","burst","spell","shot","riposte","heal","guard","drain"]
+	var elements = ["fire","ice","shadow","wind","storm","nature","light","earth"]
+	var index := i%attacks.size()
+	var timing := {"windup":3,"interval":2,"motion":["smash","slash","cast","shoot","guard","heal","guard","cast"][index]}
+	var m = {"condition":["close","blocked","crisis","finish","ready"][i%5], "target":"ally" if index in [5,6] else "focus", "effects":[["scale",130],[tags[i%tags.size()],15,8]],
+		"rider":["burn",3,2] if i%2 else [],"attack":attacks[index],"move":moves[i%moves.size()],
+		"area":areas[i%areas.size()],"element":elements[index],"timing":timing,"reach":165,"hits":3,
+		"distance":70,"radius":26 if i%6==4 else 86}
+	return {"id":"ult_student_"+str(i),"name":"고유기","group":"sword","hue":"#fab446",
+		"ultimate":true,"composed":true,"modules":m}

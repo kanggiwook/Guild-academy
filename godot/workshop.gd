@@ -2,6 +2,9 @@ extends "res://ui.gd"
 
 const Research = preload("res://research.gd")
 const Modules = preload("res://modules.gd")
+const Invention=preload("res://invention.gd")
+var draft_key=""
+var draft={}
 const STAT_TITLES = {
 	"condition":"발동 조건","target":"대상 선정","move":"이동","attack":"공격","area":"범위",
 	"element":"속성","link":"연계","cost":"자원 소모","timing":"동작"
@@ -103,7 +106,8 @@ func workshop():
 	var r=p.research
 	var stage=r.get("stage","")
 	var heading="고유기 연구"
-	if mode=="records": heading="개인 전투 기록"
+	if mode=="blueprint": heading="고유기 설계"
+	elif mode=="records": heading="개인 전투 기록"
 	elif stage=="spark": heading="새로운 깨달음"
 	elif stage=="ready": heading="고유 궁극기" if r.seen else "고유 기술 창안 성공"
 	header(heading,"전투 연구실   /   "+p.name)
@@ -115,7 +119,9 @@ func workshop():
 	btn(1215,155,188,57,back,finish_view,3)
 	hero_summary(p)
 	box(444,246,960,625)
-	if mode=="records":
+	if mode=="blueprint":
+		blueprint(p)
+	elif mode=="records":
 		records(p)
 	elif stage=="spark":
 		insight(p)
@@ -151,7 +157,7 @@ func records(p):
 	for i in Research.FEATS.size():
 		var key=Research.FEATS.keys()[i]
 		var x=469+(i%4)*231
-		var y=261+int(i/4.0)*37
+		var y=256+int(i/4.0)*32
 		label(x,y,Research.FEATS[key],16,FAINT)
 		label(x+119,y,h.totals.get(key,0),17,WHITE,83,2,true)
 	line_at(472,488,897)
@@ -208,28 +214,68 @@ func insight(p):
 		var key=r.choices[i] if i<3 else "self"
 		var y=486+i*91
 		var hot=hotspot(472,y,901,80,func():
-			if s.start_research(p,key):
-				commit()
-				go("research"))
+			if key=="self":
+				if s.start_research(p,key):
+					commit()
+					go("research")
+			else:
+				draft_key=key
+				draft=r.drafts[key].duplicate()
+				go("blueprint"))
 		var tint=GOLD if i==0 else (BLUE if i==3 else EDGE)
 		box(472,y,901,80,TILE if hot else INK,WHITE if hot else tint)
 		if key=="self":
 			marker(521,y+40,BLUE,10)
 			label(569,y+11,p.name+"에게 맡긴다",18,BLUE,-1,0,true)
-			label(569,y+43,"학생이 자신의 성향과 전투 경험을 바탕으로 방향을 선택합니다.",16,FAINT)
+			label(569,y+43,"학생이 전투 경험과 성향에 따라 설계안을 선택하고 바로 연구를 시작합니다.",16,FAINT)
 		else:
-			var path=Research.PATHS[key]
-			icon(s.skills[path[4]],497,y+16,48)
-			label(569,y+11,path[0],19,GOLD if i==0 else WHITE,-1,0,true)
-			label(569,y+43,path[1],16,FAINT)
-			label(1100,y+24,path[2]+"  %d"%p.stats[path[2]],17,BLUE,138,2)
-			if i==0: label(1268,y+24,"추천",17,GOLD)
+			var d=r.drafts[key]
+			icon(s.skills[r.icons[d.element]],497,y+16,48)
+			label(569,y+10,Invention.title(d),19,GOLD if i==0 else WHITE,-1,0,true)
+			label(569,y+43,Invention.summary(d),16,FAINT,757)
+			if i==0: label(1091,y+12,"추천",16,GOLD)
+			label(1198,y+12,"설계 조정",16,BLUE)
 		label(1333,y+22,">",20,WHITE)
+
+func blueprint(p):
+	var r=p.research
+	var editing=r.stage=="spark"
+	var d=draft if editing else r.design
+	var a=Invention.build(p,r,d,1,s.skills) if editing or not p.ultimate else p.ultimate
+	var data=Modules.describe(a)
+	icon(a,476,268,54)
+	label(550,264,a.name,23,GOLD,570,0,true)
+	label(552,301,"실전에서 얻은 후보를 조합하세요. 조건에 맞지 않는 항목은 자동으로 바뀝니다." if editing else "각 항목에 영향을 준 전투 경험과 능력치를 표시합니다.",15,FAINT)
+	if editing: btn(1210,264,159,42,"원안 복원",func(): draft=r.drafts[draft_key].duplicate(),0,16)
+	line_at(474,338,892)
+	for i in Invention.AXES.size():
+		var axis=Invention.AXES[i]
+		var y=349+i*44
+		if i%2==0: draw_rect(Rect2(467,y,908,42),INK)
+		label(484,y+9,Invention.LABELS[i],16,FAINT)
+		var can_edit=editing and Invention.options(r,d,axis).size()>1
+		if can_edit:
+			btn(588,y+2,45,38,"<",func(): Invention.cycle(r,d,axis,-1),0,16)
+			btn(959,y+2,45,38,">",func(): Invention.cycle(r,d,axis,1),0,16)
+		center(637,y+8,317,data.link if axis=="link" else Invention.label_for(axis,d[axis]),16,WHITE if can_edit else MINT)
+		var why=Invention.reason(r,d,axis) if editing else r.evidence[axis]
+		label(1046,y+9,why,16,BLUE,313)
+	line_at(474,710,892)
+	label(480,720,("기본 예상   " if editing or not p.ultimate else "완성 효과   ")+data.cost+"   /   "+data.area+"   /   "+data.attack,16,MINT,888)
+	label(480,750,data.effects,16,GOLD,888)
+	if editing:
+		label(479,808,"확정 후에는 설계를 변경할 수 없습니다.",15,FAINT)
+		btn(890,793,178,54,"다른 제안",func(): go("research"),0,17)
+		btn(1081,793,288,54,"이 설계로 연구 시작",func():
+			if s.start_research(p,draft_key,draft):
+				commit()
+				go("research"),1,18)
+	else: btn(1081,793,288,54,"고유기로 돌아가기",func(): go("research"),3,17)
 
 func progress(p):
 	var r=p.research
 	inspiration_line(r)
-	var path=Research.PATHS[r.path]
+	var path=Research.subject(r)
 	icon(s.skills[path[4]],478,458,69)
 	label(572,454,path[0]+"   /   연구 중",24,GOLD,-1,0,true)
 	label(572,496,"학생 자율 연구" if r.autonomous else "원장 지정 연구",16,FAINT)
@@ -240,6 +286,7 @@ func progress(p):
 	var teachers=g.alumni.filter(func(a):return a.path=="teacher").size()
 	label(478,698,"%s %d    ·    연무장 %d단계    ·    도서관 %d단계    ·    교관 %d명    ·    관련 수업 %d회"%[path[2],p.stats[path[2]],g.build[0],g.build[2],teachers,r.lessons],17)
 	label(478,762,"주간 일정이 끝날 때마다 최대 7일을 연구합니다. 실전이나 관련 수업은 완성도를 높입니다.",16,FAINT)
+	if r.has("design"): btn(480,806,214,44,"설계 근거 보기",func(): go("blueprint"),3,16)
 	if not past_member: btn(1080,806,283,44,"일정으로 돌아가기",finish_view,3,16)
 
 func module_lines(skill,x,y,width):
@@ -260,8 +307,9 @@ func creation(p):
 	var a=p.ultimate
 	var r=p.research
 	icon(a,480,281,78)
-	label(583,273,a.name,26,GOLD,551,0,true)
+	label(583,273,a.name,22,GOLD,408,0,true)
 	label(584,324,"창안자   "+a.creator+"    /    완성도  %d단계    /    연구  %d일"%[a.tier,r.days],16,BLUE)
+	if r.has("design"): btn(997,286,160,53,"설계 근거",func(): go("blueprint"),0,17)
 	if not past_member: btn(1169,286,195,53,"이름 변경",func(): edit_name(p),3)
 	line_at(477,390,891)
 	module_lines(a,479,416,900)
