@@ -2,6 +2,8 @@
 const Year = (() => {
   const pupils=typeof module==='undefined'?Students:require('./students.js');
   const events=typeof module==='undefined'?YearEvents:require('./events.js');
+  const learning=typeof module==='undefined'?Learning:require('./learning.js');
+  const realm=typeof module==='undefined'?World:require('./world.js');
   const groups={
     신체:['근력','민첩','지구력','회복력'], 기술:['정밀','균형','방어','기동'],
     정신:['판단','집중','협동','의지'], 마력:['마력량','제어','감응','신앙']
@@ -13,7 +15,6 @@ const Year = (() => {
     dagger:['민첩','기동'],hammer:['근력','지구력'],shield:['방어','의지'],staff:['제어','감응']};
   const missions=['canal','ruins','pass','citadel'];
   const seasons=['봄','여름','가을','겨울'];
-  const weather=['수로가 범람해 구호 요청이 늘었다.','동부 유적에서 마정석 광맥이 드러났다.','북부 산길에 산적이 나타났다.','왕도 방어선에 지원군이 필요하다.'];
   const jobs=[
     ['수로 난민 호위','제방 보수','식수 정화'],
     ['마정석 운반','지하 회랑 정찰','고대 봉인 해제'],
@@ -50,6 +51,36 @@ const Year = (() => {
   function found(gold){
     return {cohort:1,gold,renown:0,supply:0,alumni:[],log:[],date:0,buildings:{gym:0,ward:0,library:0}};
   }
+  const person=(school,id)=>pupils.upgrade((school.roster||pupils.all)[id]);
+  // Keep the world clock and pending choices in the same save as the class.
+  function restore(school){
+    const {career:c,year:y}=school;
+    if(!c.world){
+      const w=realm.init(c,(school.seed??school.key??person(school,school.ids[0]).look?.colors??1)>>>0);
+      w.tick=(c.cohort-1)*52+y.week;
+      w.nextEvent+=w.tick;
+    }
+    for(const id of school.ids){
+      const p=y.people[id],s=person(school,id),t=school.training[id];
+      if(!p.learning){
+        learning.init(p,s);
+        // Reconstruct practice from completed lessons on pre-v0.6 transcripts.
+        for(const h of p.history){
+          if(h.what==='입학 전 수업'){
+            for(const k of t.plan)learning.train(p,s,k,0);
+          }else if(h.what==='실습 통과'){
+            const e=p.exams[Math.floor((h.week-1)/13)];
+            if(e)learning.field(p,s,e.weapon,h.week,{damage:e.damage,success:true,casts:[]});
+          }else if(h.what!=='rest')learning.train(p,s,h.what,h.week);
+        }
+      }
+      autoEquip(p,t);
+    }
+  }
+  function autoEquip(p,t){
+    t.equipped??={};
+    for(const g of [...pupils.keys,'magic'])t.equipped[g]=learning.equip(p,g,t.equipped[g]);
+  }
   function begin(school,campaign){
     const people={};
     for(const id of school.ids){
@@ -66,6 +97,7 @@ const Year = (() => {
     }
     school.year={week:0,people,pending:null,signing:false,priority:[],choices:[]};
     school.career=campaign||found(300-school.ids.reduce((n,id)=>n+(school.roster||pupils.all)[id].cost,0));
+    restore(school);
   }
   const quarter=y=>Math.floor(y.week/13);
   const index=y=>y.week-quarter(y);
@@ -78,12 +110,12 @@ const Year = (() => {
     return s.aptitude[w]+' 확인';
   }
   function lesson(s,p,w,week,c){
-    const a=p.attrs,b=c.buildings;
+    const a=p.attrs,b=c.buildings,local=realm.school(c);
     let note='',gain=0;
     if(p.injury){p.injury--;w='rest';note='부상 치료 · '}
     const efficiency=clamp(1-(p.fatigue>40?(p.fatigue-40)*.009:0)+(p.mood-70)*.003+(a.집중-10)*.012,.35,1.3);
     if(w==='rest'){
-      p.fatigue=clamp(p.fatigue-29-a.회복력-4*b.ward);
+      p.fatigue=round(clamp(p.fatigue-29-a.회복력-4*b.ward-local.rest));
       p.mood=clamp(p.mood+9);
       note+='피로 회복';
     }else{
@@ -96,7 +128,7 @@ const Year = (() => {
         const past=p.history.map(h=>h.what);
         const baseGain=pupils.gain(s,p.stats,past,w);
         const teacher=staff(c,'teacher').some(x=>x.weapon===w);
-        gain=round(baseGain*efficiency*(1+b.gym*.06+(teacher?.18:0)));
+        gain=round(baseGain*efficiency*(1+b.gym*.06+(teacher?.18:0)+local.training/100));
         p.stats[w]=round(p.stats[w]+gain);
         p.seen[w]++;
         note='숙련 +'+gain+(teacher?' · 졸업생 지도':'');
@@ -116,31 +148,52 @@ const Year = (() => {
         note+=' · 부상 '+p.injury+'주';
       }
     }
-    p.history.push({week,what:w,note,fatigue:p.fatigue,mood:p.mood,stats:{...p.stats}});
+    const learned=w==='rest'?[]:learning.train(p,s,w,week);
+    p.history.push({week,what:w,note,fatigue:p.fatigue,mood:p.mood,stats:{...p.stats},learned});
+    return learned;
+  }
+  function pendingEvent(y){
+    return typeof y.pending==='number'?events[y.pending]:y.pending;
+  }
+  function tickWorld(school,examWeek){
+    const {year:y,career:c}=school;
+    const q=Math.floor((y.week-1)/13);
+    // Keep one local school dilemma per season. Other weeks belong to the evolving world.
+    const key=c.world.seed+(c.cohort*67);
+    const local=!examWeek&&y.week===q*13+6+roll(key,q+314)%5;
+    const incident=realm.tick(c,{week:y.week,cohort:c.cohort,exam:examWeek,allowEvent:!local&&!examWeek});
+    if(local)y.pending=q*3+roll(key,q+126)%3;
+    else if(incident)y.pending=incident;
   }
   function advance(school,n){
     const {year:y,career:c}=school;
     let done=0;
+    if(n>0&&y.pending===null&&y.week<52&&!exam(y))y.discoveries=[];
     while(done<n&&!exam(y)&&y.week<52&&y.pending===null){
       const i=index(y);
       for(const id of school.ids){
         const p=y.people[id];
-        lesson(pupils.upgrade((school.roster||pupils.all)[id]),p,p.schedule[i],y.week+1,c);
+        const learned=lesson(person(school,id),p,p.schedule[i],y.week+1,c);
+        if(learned.length){
+          autoEquip(p,school.training[id]);
+          y.discoveries.push({id,week:y.week+1,learned});
+        }
       }
       y.week++;done++;
-      if(y.week%13%4===0)y.pending=quarter(y)*3+y.week%13/4-1;
+      tickWorld(school,false);
     }
     return done;
   }
   function decide(school,i){
     const {year:y,career:c}=school;
     if(y.pending===null)return false;
-    const e=events[y.pending],ch=e.choices[i];
+    const e=pendingEvent(y),ch=e.choices[i];
     if(!ch||c.gold+(ch.gold||0)<0)return false;
+    if(typeof y.pending!=='number'&&!realm.resolve(c,e,i))return false;
     c.gold+=ch.gold||0;c.renown=Math.max(0,c.renown+(ch.renown||0));
     for(const p of Object.values(y.people)){
-      p.fatigue=clamp(p.fatigue+(ch.fatigue||0));p.mood=clamp(p.mood+(ch.mood||0));
-      p.mana=Math.min(8,p.mana+(ch.mana||0));p.attrs.근력=Math.min(20,p.attrs.근력+(ch.strength||0));
+      p.fatigue=round(clamp(p.fatigue+(ch.fatigue||0)));p.mood=clamp(p.mood+(ch.mood||0));
+      p.mana=round(clamp(p.mana+(ch.mana||0),0,8));p.attrs.근력=clamp(p.attrs.근력+(ch.strength||0),1,20);
     }
     y.choices.unshift({week:y.week,title:e.title,name:ch.name,result:ch.result});
     y.pending=null;
@@ -150,21 +203,35 @@ const Year = (() => {
     const {year:y,career:c}=school,p=y.people[id],a=p.attrs,t=school.training[id];
     const hero=staff(c,'hero').find(x=>x.uid===t.escort);
     const affinity=p.path==='spirit'?a.감응:p.path==='faith'?a.신앙:a.제어;
-    return {mission:missions[Math.min(3,quarter(y))],stance:t.stance,
-      hp:clamp(Math.round((a.지구력+a.방어+a.균형-27)*1.6-p.fatigue*.22-p.injury*12+(p.path==='faith'?a.신앙*.7:0)),-25,35),
-      power:clamp(Math.round(((['bow','dagger','staff'].includes(t.choice)?a.정밀:a.근력)+a.균형-13)/4+(p.mood-70)/25+(p.path==='spirit'?1:0)),0,8),
+    const mission=missions[Math.min(3,quarter(y))];
+    const local=realm.modifiers(c,mission);
+    const sign=n=>(n>0?'+':'')+n;
+    const result=p.exams[quarter(y)];
+    const assist=exam(y)&&result&&!result.win&&t.assist?Math.min(4,result.tries):0;
+    return {mission,stance:t.stance,assist,tries:result?.tries||0,known:p.learning.known.slice(),
+      regionNote:'지역 보정 · 체력 '+sign(local.hp)+' / 공격 '+sign(local.power)+' / 보상 '+sign(local.reward)+' G',
+      hp:clamp(Math.round((a.지구력+a.방어+a.균형-27)*1.6-p.fatigue*.22-p.injury*12+(p.path==='faith'?a.신앙*.7:0))+local.hp,-25,35),
+      power:clamp(Math.round(((['bow','dagger','staff'].includes(t.choice)?a.정밀:a.근력)+a.균형-13)/4+(p.mood-70)/25+(p.path==='spirit'?1:0))+local.power,0,8),
       speed:clamp((a.민첩+a.기동-18)/14-p.fatigue*.005,-.7,1.2),
       haste:clamp(Math.floor((a.판단+a.집중-10)/10),0,2),
       magic:clamp(Math.round(p.mana+(a.마력량+a.제어+affinity-26)/7),0,8),
       mentor:clamp((hero?2:0)+(a.협동>=13?1:0),0,3),escort:hero?.person,escortWeapon:hero?.weapon};
   }
-  function record(school,id,success,damage){
+  function record(school,id,success,damage,casts=[]){
     const y=school.year,q=quarter(y),p=y.people[id],t=school.training[id];
     if(!exam(y)||y.pending!==null||p.exams[q]?.win)return false;
     const tries=(p.exams[q]?.tries||0)+1;
-    p.exams[q]={win:success,weapon:t.choice,damage,tries,skill:t.equipped[t.choice],hard:t.difficulty==='hard'};
-    if(tries===1)p.seen[t.choice]+=2;
-    if(success){school.career.gold+=t.difficulty==='hard'?24:16;school.career.renown++}
+    const assist=options(school,id).assist;
+    const hard=t.difficulty==='hard'&&!assist;
+    const reward=success?Math.max(1,(hard?24:16)+realm.modifiers(school.career,missions[q]).reward-(assist?8:0)):0;
+    const e=p.exams[q]={win:success,weapon:t.choice,damage,tries,skill:t.equipped[t.choice],hard,reward,assist,
+      learned:p.exams[q]?.learned||[]};
+    if(tries===1){
+      p.seen[t.choice]+=2;
+      e.learned=learning.field(p,person(school,id),t.choice,y.week+1,{success,damage,casts});
+      autoEquip(p,t);
+    }
+    if(success){school.career.gold+=reward;school.career.renown++}
     return true;
   }
   const passed=p=>p.exams.filter(x=>x.win).length;
@@ -177,10 +244,15 @@ const Year = (() => {
     const q=quarter(y);
     for(const p of Object.values(y.people)){
       const e=p.exams[q];
-      p.fatigue=clamp(p.fatigue-30);p.injury=0;
-      p.history.push({what:'실습 통과',week:y.week+1,note:e.damage+' 피해 · '+e.tries+'회 도전'});
+      p.fatigue=round(clamp(p.fatigue-30));p.injury=0;
+      p.history.push({what:'실습 통과',week:y.week+1,note:e.damage+' 피해 · '+e.tries+'회 도전',learned:e.learned||[]});
     }
-    world(c);y.week++;
+    y.week++;
+    y.discoveries=[];
+    for(const t of Object.values(school.training))t.assist=false;
+    tickWorld(school,true);
+    world(c);
+    realm.outcome(c,missions[q],school.ids.length,school.ids.reduce((n,id)=>n+y.people[id].exams[q].tries,0));
     if(y.week===52){
       y.signing=true;
       y.priority=school.ids.slice().sort((a,b)=>merit(y.people[b])-merit(y.people[a])).slice(0,2);
@@ -192,9 +264,9 @@ const Year = (() => {
     const {year:y,career:c}=school,p=y.people[id];
     if(!y.signing||!p||p.signed)return {};
     const score=merit(p);
-    const royal=90+score;
+    const royal=90+score+realm.market(c,'royal');
     if(c.supply<target&&y.priority.includes(id))return {royal};
-    const external={north:110+score+Math.floor(p.attrs.근력*3),east:116+score+Math.floor(p.mana*5)};
+    const external={north:110+score+Math.floor(p.attrs.근력*3)+realm.market(c,'north'),east:116+score+Math.floor(p.mana*5)+realm.market(c,'east')};
     return c.supply<target?external:{royal,...external,teacher:0,hero:0};
   }
   function sign(school,id,role){
@@ -204,7 +276,7 @@ const Year = (() => {
     const weapon=p.exams.at(-1).weapon;
     const a={uid:c.cohort+'-'+id,cohort:c.cohort,person,weapon,role,until:role==='royal'?c.date+4:0,
       stats:{...p.stats},attrs:{...p.attrs},history:p.history,exams:p.exams,seen:p.seen,talent:p.talent,
-      honors:[],log:[],wins:0};
+      skills:p.learning.known.slice(),honors:[],log:[],wins:0};
     a.log.push('제'+c.cohort+'기 졸업 · '+paths[role]+' '+(a.until?'1년 계약':'합류')+' · '+choices[role]+' G');
     p.signed=role;c.gold+=choices[role];c.alumni.push(a);
     if(role==='royal')c.supply++;
@@ -213,11 +285,12 @@ const Year = (() => {
   function world(c){
     const q=c.date%4;
     c.date++;
-    const item={date:c.date,text:weather[q],news:[]};
+    const local=c.world.regions[missions[q]];
+    const item={date:c.date,text:local.name+' · '+local.action,news:[]};
     for(const a of c.alumni){
       const teacher=a.role==='teacher';
       // Select a role from this season's needs, the graduate's training and guild.
-      const seed=a.person.id+a.cohort*119;
+      const seed=a.person.id+a.cohort*119+c.world.seed;
       const strength=[a.attrs.방어+a.attrs.협동,a.attrs.기동+a.attrs.민첩,a.attrs.제어+a.attrs.감응];
       const preference={royal:0,north:1,east:2}[a.role];
       const scores=strength.map((v,i)=>v+(preference===i?5:0)+roll(seed+c.date,i+30)%8);
@@ -225,7 +298,9 @@ const Year = (() => {
       const resting=!teacher&&a.recovering;
       const task=teacher?'후배 지도':resting?'부상 재활':jobs[q][role];
       const match=(q===1&&a.role==='east')||(q===2&&a.role==='north')||(q===3&&a.role==='royal');
-      const chance=clamp(23+a.stats[a.weapon]+strength[role]/2+a.attrs.판단+(match?15:0),30,95);
+      const region={royal:'citadel',east:'ruins',north:'pass'}[a.role]||missions[q];
+      const bonus=realm.modifiers(c,region).alumni;
+      const chance=clamp(23+bonus+a.stats[a.weapon]+strength[role]/2+a.attrs.판단+(match?15:0),30,95);
       const win=teacher||(!resting&&roll(seed,c.date)<chance);
       a.recovering=!win&&!resting&&roll(seed,c.date+59)>55+a.attrs.회복력;
       if(win){
@@ -250,7 +325,7 @@ const Year = (() => {
     if(!a||c.supply<target||!['free','hero','teacher'].includes(a.role)||!['hero','teacher'].includes(role)||role===a.role)return false;
     a.role=role;a.log.unshift(c.date+'분기 · '+paths[role]+' 부임');return true;
   }
-  return {groups,classes,missions,seasons,paths,target,profile,begin,found,quarter,index,exam,assessment,
+  return {groups,classes,missions,seasons,paths,target,profile,begin,restore,pendingEvent,found,quarter,index,exam,assessment,
     setPlan,advance,decide,options,record,eligible,finishQuarter,offers,sign,staff,hire,passed,merit};
 })();
 if(typeof module!=='undefined')module.exports=Year;

@@ -1,0 +1,64 @@
+.learningLine button,.learningLine button span,.newSkills,.newSkills span,.acquired,.acquired span,.sender,.regionMeter,.newsLine,#goalSummary{display:flex;align-items:center}
+.learningLine button{padding:6px 10px;gap:7px;background:#111929;border-color:#3c4961;width:100%;font-size:13px}
+.learningLine button svg{width:16px;height:16px;color:var(--gold)}
+.learningLine button span{margin-left:auto;color:var(--gold)}
+.learningLine button:hover{border-color:var(--gold)}
+.newSkills,.acquired{gap:6px;flex-wrap:wrap;margin:6px 0}
+.newSkills span,.acquired span{gap:6px;background:#101729;padding:5px 8px;border-radius:5px;color:var(--mint);font-size:12px}
+.newSkills:before{content:'이번 진도';color:var(--gold);font-size:12px}
+.acquired small{color:var(--muted)}
+.acquired .skillArt,.newSkills .skillArt{width:22px}
+#skillGrid button{position:relative;gap:4px}
+#skillGrid button small{font-size:11px;line-height:1.2;color:var(--mint)}
+#skillGrid .unlearned small{color:#a9b7ce}
+#skillGrid .unlearned:not([aria-pressed=true]) .skillArt{filter:saturate(.55);opacity:.72}
+#skillGrid .focused:before{content:'◆';color:var(--gold);position:absolute;top:4px;left:6px}
+#goalSummary{justify-content:space-between;gap:5px;margin:12px 0 0;font-size:12px;flex-wrap:wrap;color:var(--muted)}
+#jumpGoal{color:var(--mint);font-size:13px}
+#skillInfo .requirements,.learnedAt,.breakthrough,.letter,.sender{font-size:13px;line-height:1.65;color:var(--mint);background:#111828;border-radius:7px;padding:9px 12px;margin:0 0 10px}
+#skillInfo .requirements div{color:#c5d5e9;font-size:12px}
+#skillInfo .requirements b{font-size:13px}
+.requirements progress,.regionMeter progress{accent-color:var(--mint);height:9px;display:block;width:100%;margin:5px 0 8px}
+#focusSkill{margin-top:auto;color:var(--gold)}
+#formation{flex-wrap:wrap}
+#formation .assist{flex:1 0 100%;justify-content:flex-start;color:var(--mint);font-size:12px}
+#report .breakthrough{margin:0}
+#report h2 small{margin-left:auto;color:var(--gold)}
+.sender{justify-content:space-between}
+.letter{color:var(--gold)}
+.chartLayout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(225px,1fr);gap:14px;margin-bottom:12px}
+.atlas{position:relative;isolation:isolate}
+.atlas canvas{display:block;width:100%;image-rendering:pixelated;border-radius:8px}
+.atlas button{position:absolute;transform:translateX(-50%);padding:4px 9px;color:white;font-size:12px;background:#0e182af2;border-color:#93a8ac;border-radius:5px;white-space:nowrap}
+.atlas button[aria-pressed=true],.atlas button:hover:not(:disabled){background:#34293a;color:var(--gold);border-color:var(--gold)}
+.worldLegend{margin-top:7px;font-size:12px;color:#aeb9ce}
+.worldLegend span{color:var(--mint)}.worldLegend em{color:var(--gold);font-style:normal}
+#content .worldLegend b{color:#fc7960;font-weight:400}
+.province{background:#0f1727;border-radius:8px;padding:12px}
+.province small{font-size:12px;color:var(--muted)}
+.province h2{color:var(--gold);font-size:20px}
+#content .province p{font-size:13px;margin:8px 0}
+.regionMeter{font-size:12px;gap:10px;margin-bottom:6px}
+.regionMeter progress{margin:0;flex:1;min-width:0}
+.regionMeter.danger progress{accent-color:#ff9779}
+.regionMeter.trade progress{accent-color:#e7bb6b}
+#content .regionMeter b{width:23px;color:white;text-align:right}
+.newsLine{gap:10px;font-size:13px;border-top:1px solid var(--border);padding:9px 0;color:#cdd7ea}
+.newsLine b{color:var(--gold);white-space:nowrap;font-weight:500}
+#office .brand{font-weight:700;font-size:19px}
+#office .officeNav{gap:8px}
+.pupil{gap:9px}
+@media(min-width:761px){#skillGrid button{padding:7px 0}.skillTabs button{gap:4px}.officeNav button{gap:6px}}
+@media(max-width:760px){
+ .chartLayout{grid-template-columns:1fr;gap:10px}
+ .atlas button{padding:3px 6px;font-size:11px}
+ .newsLine{align-items:flex-start;flex-direction:column;gap:4px}
+ #office .top{flex-wrap:wrap;height:auto;padding:8px 4px;gap:5px}
+ #office .officeNav{margin-left:auto;gap:2px}
+ #office .brand{font-size:14px;max-width:100%}
+ #skillGrid button{gap:3px}
+ #skillGrid button small{font-size:10px}
+ .skills .skillTabs:not(#elements) button{flex-direction:column;line-height:1.15}
+ #goalSummary{margin-top:6px}
+ #skillInfo .requirements{margin-bottom:6px;padding:6px 8px}
+}

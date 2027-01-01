@@ -69,7 +69,7 @@ function validClass(c){
       const t=c.training?.[id];
       return t&&Array.isArray(t.plan)&&t.plan.length<=4&&t.plan.every(k=>Students.keys.includes(k))
         &&Students.keys.includes(t.choice)&&Object.hasOwn(orders,t.tactic)&&['normal','hard'].includes(t.difficulty)
-        &&Object.keys(defaults).every(group=>skillById[t.equipped?.[group]]?.group===group)
+        &&Object.keys(defaults).every(group=>t.equipped?.[group]===null||skillById[t.equipped?.[group]]?.group===group)
         &&Number.isSafeInteger(t.attempts)&&Number.isSafeInteger(t.wins)&&t.attempts>=t.wins&&t.wins>=0;
     });
 }
@@ -77,6 +77,7 @@ let school=readData(academyKey);
 if(school?.training)for(const t of Object.values(school.training))if(t?.equipped)t.equipped={...defaults,...t.equipped};
 if(!validClass(school))school=null;
 if(school&&!school.year)Year.begin(school);
+else if(school)Year.restore(school);
 let continuing=false;
 for(const w of Students.keys.slice(3))$('#sort').add(new Option(weapons[w][0]+' 높은 순',w));
 let selected=[], page=0, draftName='', replayOnly=false;
@@ -231,8 +232,11 @@ function renderClass(){
 function markAttempt(success){
   const t=school.training[student.id];
   t.attempts++;if(success)t.wins++;
-  Year.record(school,student.id,success,resultData(battle).damage);
+  const p=school.year.people[student.id];
+  const previous=p.learning.known.length;
+  Year.record(school,student.id,success,resultData(battle).damage,battle.casts.map(c=>c.skill));
   storeData(academyKey,school);renderClass();
+  return p.learning.known.slice(previous);
 }
 $('#progress').onclick=()=>studentSheet(school.active);
 title();

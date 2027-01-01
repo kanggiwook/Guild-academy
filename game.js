@@ -29,10 +29,16 @@ const defaults = {sword:'cleave', spear:'sweep', bow:'rain', dagger:'knifeRush',
 const equipped = {...defaults};
 let playOptions=null,deployment;
 let difficulty='normal', legacyReplay=false;
-const loadout=()=>[equipped[choice],equipped.magic];
+let fightSkills=[];
+function loadout(){
+  if(replayOnly)return [equipped[choice],equipped.magic];
+  const p=school.year.people[student.id];
+  return [choice,'magic'].map(g=>Learning.equip(p,g,equipped[g]));
+}
+const buildName=ids=>ids.filter(Boolean).map(id=>skillById[id].name).join(' + ')||'기본 공격';
 const levelName=d=>d==='hard'?'어려움':'일반';
 const validPair=r=>Array.isArray(r.loadout)&&r.loadout.length===2&&
-  skillById[r.loadout[0]]?.group===r.weapon&&skillById[r.loadout[1]]?.group==='magic';
+  (r.loadout[0]===null||skillById[r.loadout[0]]?.group===r.weapon)&&(r.loadout[1]===null||skillById[r.loadout[1]]?.group==='magic');
 const savedKey='guild-academy.records.1';
 let plan=[], choice='sword', tactic='guard', stats, battle, tick=0, speed=1, paused=false, ended=false;
 const recordStudent=r=>r.profile??Students.all[r.student??0];
@@ -70,7 +76,7 @@ function popup(title,html){
 }
 $('#close').onclick=()=>modal.close();
 $('#help').onclick=()=>popup('실습 안내',
-  '<p>한 해 동안 13주마다 실전을 치릅니다. 그 외 기간에는 자유롭게 연습할 수 있어요. 원장실에서 개인 훈련을 편성합니다.</p><p>무기와 마법을 하나씩 장착하세요. 기술은 조건을 만족하면 자동으로 발동합니다. 전술과 출발 위치, 어려움을 바꾸며 실험하세요.</p><p>수로에서는 약초사를, 다음 세 실습에서는 약초사와 학생을 모두 살려야 합니다. 24초 안에 적을 쓰러뜨리세요. 실패하면 장착 스킬과 무기를 바꿔 다시 도전할 수 있습니다.</p>');
+  '<p>한 해 동안 13주마다 실전을 치릅니다. 그 외 기간에는 자유롭게 연습할 수 있어요. 원장실에서 개인 훈련을 편성합니다.</p><p>배운 무기 기술과 마법을 하나씩 장착하세요. 미습득 스킬을 도감에서 골라 집중 목표로 지정할 수 있습니다. 첫 실전 출전은 성공 여부와 관계없이 학습에 반영됩니다. 기술은 조건을 만족하면 자동으로 발동합니다. 전술과 출발 위치, 어려움을 바꾸며 실험하세요.</p><p>수로에서는 약초사를, 다음 세 실습에서는 약초사와 학생을 모두 살려야 합니다. 24초 안에 적을 쓰러뜨리세요. 실패하면 장착 스킬과 무기를 바꿔 다시 도전할 수 있습니다.</p>');
 function resultData(b){
   const f=b.frames.at(-1);
   return {win:b.success, hp:f.find(u=>u.id==='herb').hp, time:(b.frames.length-1)/10,
@@ -79,7 +85,7 @@ function resultData(b){
 $('#book').onclick=()=>{
   popup('실습 기록', records.length ? '<small>최근 12회 · 훈련과 전술을 불러와 비교해 보세요.</small>'+records.map((r,i)=>{
     const data=resultData(Engine.simulate(r.snapshot||Students.train(recordStudent(r),r.plan),r.weapon,r.tactic,r.loadout,r.difficulty,r.options));
-    const build=r.loadout?levelName(r.difficulty)+' · '+r.loadout.map(id=>skillById[id].name).join(' + '):'v0.1 · 스킬 도입 전';
+    const build=r.loadout?levelName(r.difficulty)+' · '+buildName(r.loadout):'v0.1 · 스킬 도입 전';
     return '<div class="entry"><small>'+recordStudent(r).name+' · '+build+'</small><div class="line"><b>'+(data.win?'성공':'실패')+' · '+weapons[r.weapon][2]+' / '+orders[r.tactic]+'</b><button class="secondary" data-load="'+i+'">기록 재생</button></div><small>'+(r.snapshot?r.when+'주 · '+dungeons[r.options.mission][0]:r.plan.map(w=>weapons[w][2]).join(' → '))+'　·　'+data.time+'초　·　약초사 HP '+data.hp+'</small></div>';
   }).join(''):'<p>완료한 실습이 없습니다. 전투 연습이나 분기 실습에 도전하세요.</p>');
   document.querySelectorAll('[data-load]').forEach(el=>el.onclick=()=>{
@@ -108,6 +114,10 @@ document.querySelectorAll('[data-tactic]').forEach(el=>el.onclick=()=>{
   tactic=el.dataset.tactic; tone(420); prepare();
 });
 function prepare(){
+  if(!replayOnly){
+    const p=school.year.people[student.id];
+    for(const g of Object.keys(defaults))equipped[g]=Learning.equip(p,g,equipped[g]);
+  }
   syncStudent();
   const y=school.year;
   stats=replayOnly?Students.train(student,plan):y.people[student.id].stats;
@@ -142,24 +152,32 @@ function prepare(){
   });
   const mentors=Year.staff(school.career,'hero');
   $('#formation').innerHTML='<label>출발 위치<select id="stance"><option value="standard">중앙</option><option value="front">전위</option><option value="rear">후위</option></select></label><label>동행<select id="escort"><option value="">베테랑</option>'+mentors.map(a=>'<option value="'+a.uid+'">'+a.person.name+' · '+a.cohort+'기</option>').join('')+'</select></label>';
+  const attempted=p.exams[Year.quarter(y)];
+  if(attempted&&!attempted.win){
+    $('#formation').insertAdjacentHTML('beforeend','<label class="assist"><input id="assist" type="checkbox" '+(t.assist?'checked':'')+'>보충 지도 '+Math.min(4,attempted.tries)+'단계 · 적 약화, 일반 보상에서 8 G 차감</label>');
+    $('#assist').onchange=e=>{t.assist=e.target.checked;prepare()};
+  }
   $('#stance').value=t.stance;
   $('#escort').value=mentors.some(a=>a.uid===t.escort)?t.escort:'';
   for(const k of ['stance','escort'])$('#'+k).onchange=e=>{t[k]=e.target.value;prepare()};
   $('#hint').textContent=threat+' · 체력 보정 '+(playOptions.hp>0?'+':'')+playOptions.hp+' · 공격 +'+playOptions.power+' · 마법 대기 −'+playOptions.magic*4+'%';
+  if(playOptions.regionNote)$('#hint').textContent+=' · '+playOptions.regionNote;
+  if(playOptions.assist)$('#hint').textContent+=' · 보충 지도 '+playOptions.assist+'단계';
   $('#undo').ariaLabel='원장실';$('#undo').onclick=office;
   $('#next').innerHTML=(Year.exam(y)&&!p.exams[Year.quarter(y)]?.win?'분기 실습 시작':'모의 전투')+icon('play');
 }
 $('#next').onclick=()=>{tone(523);startBattle(false)};
 function startBattle(legacy){
   legacyReplay=legacy;
-  const pair=legacy?[]:loadout();
+  const pair=fightSkills=legacy?[]:loadout();
   battle=Engine.simulate(stats,choice,tactic,pair,difficulty,playOptions);
   tick=0;speed=settings.speed;paused=false;ended=false;
   $('#training').hidden=$('#settings').hidden=true;
   $('#report').hidden=$('#playback').hidden=false;
   $('#difficulty').disabled=true;
   if(legacy)$('#difficulty').textContent='v0.1';
-  $('#castList').innerHTML=pair.map(id=>'<button class="cast" data-cast="'+id+'" disabled>'+skillIcon(id)+skillById[id].name+'<strong>대기</strong></button>').join('');
+  $('#castList').innerHTML=pair.filter(Boolean).map(id=>'<button class="cast" data-cast="'+id+'" disabled>'+skillIcon(id)+skillById[id].name+'<strong>대기</strong></button>').join('');
+  if(!pair.some(Boolean))$('#castList').innerHTML='<small>기본 공격으로 전투 중</small>';
   $('#seek').max=battle.frames.length-1;
   $('#speed').textContent='×'+speed;
   $('#report').innerHTML='<h2>'+weapons[choice][2]+' · '+orders[tactic]+'</h2><div id="health"></div><div class="desc">24초 안에 전멸시키고 실습 목표를 지키세요.</div>';
@@ -181,15 +199,16 @@ function finish(){
   paused=true;playback();
   if(ended)return;
   ended=true;
+  let discovery=[];
   if(!replayOnly){
-    markAttempt(battle.success);
-    records.unshift({snapshot:{...stats},options:playOptions,when:school.year.week+1,school:school.key,student:student.id,profile:student.look?student:undefined,plan:plan.slice(),weapon:choice,tactic,loadout:loadout(),difficulty});
+    discovery=markAttempt(battle.success);
+    records.unshift({snapshot:{...stats},options:playOptions,when:school.year.week+1,school:school.key,student:student.id,profile:student.look?student:undefined,plan:plan.slice(),weapon:choice,tactic,loadout:fightSkills.slice(),difficulty});
     records=records.slice(0,12);
     storeData(savedKey,records);
   }
   const d=resultData(battle);
   tone(d.win?784:190,.4);
-  const breakdown=legacyReplay?'<small>v0.1 · 스킬 도입 전 기록</small>':loadout().map(id=>{
+  const breakdown=legacyReplay?'<small>v0.1 · 스킬 도입 전 기록</small>':fightSkills.filter(Boolean).map(id=>{
     const count=battle.casts.filter(c=>c.skill===id).length;
     return '<button data-highlight="'+id+'" '+(!count?'disabled':'')+'>'+skillIcon(id)+'<span>'+skillById[id].name+'<br><small>'+(count?'▶ '+count+'회 발동':'발동 없음')+'</small></span></button>';
   }).join('');
@@ -198,8 +217,17 @@ function finish(){
     '<div class="actions"><button class="secondary" id="replay">다시 보기</button><button class="secondary" id="change">스킬·전술 변경</button></div><button class="primary" id="new">새 훈련 시작</button>';
   if(!d.win&&!replayOnly){
     const end=battle.frames.at(-1);
-    const hint=!d.hp?'약초사가 쓰러졌습니다. 후위 엄호와 결계, 전위 출발을 조합해 보세요.':!end[0].hp?'학생이 쓰러졌습니다. 방패나 치유 마법으로 버티세요.':'시간을 초과했습니다. 범위 공격과 전열 집중을 시험해 보세요.';
+    const hint=!d.hp?'약초사가 쓰러졌습니다. 후위 엄호와 전위 출발을 함께 시험해 보세요.':!end[0].hp?'학생이 쓰러졌습니다. 방패나 후위 배치로 버텨 보세요.':'시간을 초과했습니다. 주특기 무기와 전열 집중을 시험해 보세요.';
     $('#report .desc').textContent=hint;
+  }
+  const assessment=school.year.people[student.id]?.exams[Year.quarter(school.year)];
+  if(!replayOnly&&d.win&&assessment?.reward&&assessment.tries===playOptions.tries+1){
+    $('#report h2').insertAdjacentHTML('beforeend','<small>+'+assessment.reward+' G</small>');
+  }
+  if(discovery.length){
+    $('#report .desc').insertAdjacentHTML('afterend','<div class="breakthrough">실전 습득　'+buildName(discovery)+'</div>');
+  }else if(!replayOnly&&Year.exam(school.year)&&!d.win){
+    $('#report .desc').textContent+=' 출전 준비에서 보충 지도를 켤 수 있습니다.';
   }
   document.querySelectorAll('[data-highlight]').forEach(btn=>{
     let n=0;

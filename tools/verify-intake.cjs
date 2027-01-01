@@ -68,7 +68,9 @@ async function main() {
     assert.equal(Object.keys(sophie.stats).length,8);
     assert.equal(Object.keys(sophie.equipped).length,9);
     const original=(data,keys)=>Object.fromEntries(keys.map(k=>[k,data[k]]));
-    assert.deepEqual(original(sophie.equipped,Object.keys(legacy.training[47].equipped)),legacy.training[47].equipped);
+    assert.equal(sophie.equipped.magic,null);
+    assert.equal(sophie.equipped.bow,'rain');
+    assert.equal(sophie.equipped.sword,'cleave');
     assert.deepEqual(original(sophie.stats,['sword','spear','bow']),{ sword: 8.5, spear: 8, bow: 14.4 });
     assert.deepEqual(original(sophie,['id','choice','plan','tactic','difficulty']),
       { id:47, choice:'bow', plan:['sword','bow'], tactic:'front', difficulty:'hard' });
@@ -173,18 +175,24 @@ async function main() {
     console.log('  team:', team.map(c => c.name + ' #' + c.id + ' (' + c.cost + ' G)').join(', '));
 
     step('four training weeks, weapon switch and student isolation');
-    const training = ['sword', 'spear', 'bow', 'sword'];
+    const training = ['sword', 'spear', 'bow', 'control'];
     const before=await state();
     await click('#home');
     await click('[data-plan="'+ids[0]+'"]');
     for(const [i,key] of training.entries())await page.selectOption('[data-week="'+i+'"]',key);
     await click('#savePlan');
-    await click('#four');await click('[data-option-id="0"]');await click('#ack');
+    for(let i=0;i<4;i++){
+      await click('#one');
+      if(await at('.decision').count()){
+        await at('.decision:enabled').first().click();
+        await click('#ack');
+      }
+    }
     const year=(await read(classKey)).year;
     assert.equal(year.week,4);
     assert.deepEqual(year.people[ids[0]].history.map(h=>h.what),training);
     assert.ok(ids.every(id=>year.people[id].history.length===4));
-    for(const key of training)assert.ok(year.people[ids[0]].stats[key]>before.stats[key]);
+    for(const key of training.slice(0,3))assert.ok(year.people[ids[0]].stats[key]>before.stats[key]);
     await click('[data-field="'+ids[0]+'"]');
     await weapon('bow');
     const trained = await state();
@@ -202,12 +210,18 @@ async function main() {
     assert.equal(await at('#skillGrid button').count(), 12);
     await click('#skillGrid [data-skill="beacon"]');
     assert.match(await at('#skillInfo').innerText(), /수호화살/);
-    await click('#equip');
+    assert.equal(await at('#equip').count(),0);
+    await click('#focusSkill');
+    assert.equal((await read(classKey)).year.people[ids[0]].learning.target,'beacon');
+    await click('#close');
     await click('[data-slot="magic"]');
     await click('[data-element="nature"]');
     assert.equal(await at('#skillGrid button').count(), 12);
     await click('#skillGrid [data-skill="lotus"]');
     assert.match(await at('#skillInfo').innerText(), /연꽃의 축복/);
+    assert.equal(await at('#equip').count(),0);
+    await click('[data-element="storm"]');
+    await click('[data-skill="chain"]');
     await click('#equip');
     const equippedState = await state();
     const avatar=()=>page.evaluate(async()=>{
@@ -216,8 +230,8 @@ async function main() {
     });
     const imageBefore = await avatar();
     assert.ok(imageBefore.length>1000);
-    assert.equal(equippedState.equipped.bow, 'beacon');
-    assert.equal(equippedState.equipped.magic, 'lotus');
+    assert.equal(equippedState.equipped.bow, 'rain');
+    assert.equal(equippedState.equipped.magic, 'chain');
     await page.reload();
     await click('#continue');
     await click('[data-field="'+ids[0]+'"]');
@@ -231,7 +245,7 @@ async function main() {
     await click('#speed');
     await click('#pause');
     await page.waitForFunction(() => document.querySelectorAll('#castList [data-cast]:enabled').length === 2);
-    assert.deepEqual(await at('#castList [data-cast]').evaluateAll(nodes => nodes.map(b => b.dataset.cast)), ['beacon', 'lotus']);
+    assert.deepEqual(await at('#castList [data-cast]').evaluateAll(nodes => nodes.map(b => b.dataset.cast)), ['rain', 'chain']);
     await click('#skip');
     await at('#replay').waitFor();
     assert.match(await at('#report h2').innerText(), /호위 (성공|실패)/);
@@ -239,13 +253,15 @@ async function main() {
     assert.ok(result.casts >= 2);
     const completed = await read(classKey);
     const log = await read(logKey);
+    assert.deepEqual(completed.year.people[ids[0]].learning,(await page.evaluate(()=>school.year.people[student.id].learning)));
+    assert.equal(completed.year.people[ids[0]].learning.lastField,null);
     assert.equal(completed.training[ids[0]].attempts, 1);
     assert.equal(completed.training[ids[0]].wins, Number(result.success));
     assert.equal(log.length, 2);
     assert.deepEqual(log[1], oldResult);
     assert.equal(log[0].student, ids[0]);
     assert.deepEqual(log[0].snapshot,trained.stats);
-    assert.deepEqual(log[0].loadout, ['beacon', 'lotus']);
+    assert.deepEqual(log[0].loadout, ['rain', 'chain']);
     await click('#replay');
     await page.waitForFunction(() => !paused && tick > 1);
     await click('#skip');

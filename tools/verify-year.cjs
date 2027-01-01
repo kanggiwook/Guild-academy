@@ -13,7 +13,7 @@ const { existsSync }=require('node:fs');
     await page.goto(process.argv[2]);
     const click=s=>page.locator(s).first().click();
     async function admit(seed){
-      await page.evaluate(seed=>{applicants=Students.generate(seed);renderCandidates()},seed);
+      await page.evaluate(value=>{seed=value;applicants=Students.generate(seed);renderCandidates()},seed);
       await page.selectOption('#sort','cost');
       for(let i=0;i<3;i++)await page.locator('.candidate').nth(i).click();
       await click('#admit');
@@ -32,35 +32,49 @@ const { existsSync }=require('node:fs');
     await click('#close');await click('#home');
     for(let year=1;year<=2;year++){
       for(let q=0;q<4;q++){
-        for(let i=0;i<3;i++){
+        while(await page.locator('#four').count()){
           await click('#four');
-          await click('.decision:not(:disabled)');await click('#ack');
+          const choice=page.locator('.decision:enabled');
+          if(await choice.count()){
+            if(!q && year===1 && !await page.evaluate(()=>school.year.choices.length)){
+              const before=await page.evaluate(()=>school.year.pending);
+              await page.reload();await click('#continue');await click('#chooseEvent');
+              assert.deepEqual(await page.evaluate(()=>school.year.pending),before);
+            }
+            await choice.first().click();await click('#ack');
+          }
         }
         assert.equal(await page.evaluate(()=>school.year.week),q*13+12);
         for(let n=0;n<3;n++){
           await click('#examine');
-          // Choose a viable configuration without altering the calendar, combat or result.
-          const build=await page.evaluate(()=>{
-            const t=school.training[student.id];
-            const choiceBefore=t.choice,stanceBefore=t.stance;
-            try{
-              for(const stance of ['standard','front','rear'])for(const w of [choice,...Students.keys]){
-                t.stance=stance;t.choice=w;
-                const opt=Year.options(school,student.id);
-                for(const skill of Engine.skills.filter(s=>s.group===w))for(const spell of ['chain','aegis','meteor','nova']){
-                  if(Engine.simulate(stats,w,'guard',[skill.id,spell],'normal',opt).success)return {w,stance,id:skill.id,spell};
+          for(let attempt=0;attempt<6;attempt++){
+            // Plan using only this pupil's acquired skills and actual regional bonuses.
+            if(attempt && !await page.locator('#assist').isChecked())await click('#assist');
+            const build=await page.evaluate(()=>{
+              const known=school.year.people[student.id].learning.known.map(id=>skillById[id]);
+              for(const stance of ['standard','front','rear']){
+                for(const skill of known.filter(s=>s.group===choice)){
+                  for(const spell of [null,...known.filter(s=>s.group==='magic')]){
+                    const spellId=spell?.id??equipped.magic;
+                    const opt={...playOptions,stance};
+                    if(Engine.simulate(stats,choice,'guard',[skill.id,spellId],'normal',opt).success)
+                      return {stance,id:skill.id,spell:spellId};
+                  }
                 }
               }
-            }finally{t.choice=choiceBefore;t.stance=stanceBefore}
-          });
-          assert.ok(build);
-          await page.selectOption('#stance',build.stance);
-          await click('[data-weapon="'+build.w+'"]');
-          for(const id of [build.id,build.spell]){
-            await click('#catalog');await page.evaluate(id=>inspectSkill(id),id);await click('#equip');
+            });
+            if(build){
+              await page.selectOption('#stance',build.stance);
+              for(const id of [build.id,build.spell].filter(Boolean)){
+                await click('#catalog');await page.evaluate(id=>inspectSkill(id),id);await click('#equip');
+              }
+            }
+            await click('#next');await click('#skip');
+            assert.ok(await page.evaluate(()=>battle.casts.every(c=>playOptions.known.includes(c.skill))));
+            if(await page.evaluate(()=>battle.success))break;
+            await click('#change');
           }
-          await click('#next');await click('#skip');
-          assert.equal(await page.evaluate(()=>battle.success),true);
+          assert.equal(await page.evaluate(()=>battle?.success),true);
           await click('#home');
         }
         await click('#examine');
@@ -78,6 +92,8 @@ const { existsSync }=require('node:fs');
       await click('#nextYear');await admit(919+year);
     }
     const c=await page.evaluate(()=>school.career);
+    assert.equal(c.world.tick,104);
+    assert.ok(c.world.news.length>30);
     assert.equal(c.cohort,3);assert.equal(c.supply,4);
     assert.ok(c.alumni.slice(0,3).every(a=>a.log.length>=5));
     assert.ok(c.alumni.some(a=>a.role==='teacher'));

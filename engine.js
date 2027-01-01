@@ -366,7 +366,10 @@ const Engine = (() => {
   function simulate(stats, weapon, tactic, loadout, difficulty = 'normal', options = {}) {
     const skill = stats[weapon] ?? initial()[weapon];
     const equipped = [byId.get(loadout?.[0]), byId.get(loadout?.[1])]
-      .filter((s, i) => s && s.group === (i ? 'magic' : weapon));
+      .filter((s, i) => s && s.group === (i ? 'magic' : weapon) &&
+        (!Array.isArray(options.known) || options.known.includes(s.id)));
+    const modern = Array.isArray(options.known) || equipped.length > 0;
+    const support = Math.trunc(clamp(options.assist, 0, 4));
     const mission = ['ruins', 'pass', 'citadel'].includes(options.mission) ? options.mission : 'canal';
     const advanced = mission !== 'canal';
     const mentor = Math.trunc(clamp(options.mentor, 0, 3));
@@ -376,13 +379,14 @@ const Engine = (() => {
     const interval = Math.max(floor, Math.round(delay - skill * .3)) - Math.trunc(clamp(options.haste, 0, 2));
     // 기술을 사용하지 않은 기존 실습 기록은 원래 조건으로 재현한다.
     const hard = difficulty === 'hard';
-    const hpScale = (!equipped.length && !advanced ? 1 : hard ? 1.66 : 1.48) *
-      { canal:1, ruins:1.24, pass:1.56, citadel:1.8 }[mission];
+    const hpScale = (!modern && !advanced ? 1 : hard ? 1.66 : 1.48) *
+      { canal:1, ruins:1.24, pass:1.56, citadel:1.8 }[mission] * (1-support*.13);
 
     function unit(id, x, y, hp, speed, range, damage, interval) {
       if (id.startsWith('g')) {
         hp = Math.round(hp * hpScale);
-        if (equipped.length || advanced) damage += hard ? 3 : 1;
+        if (modern || advanced) damage += hard ? 3 : 1;
+        if (support) damage = Math.max(1, damage - 2 * support);
       }
       return { id, x, y, hp, maxHp: hp, speed, range, damage, interval, ready: 0,
         stunned: 0, rooted: 0, marked: 0, poisoned: 0, bleeding: 0, ward: 0, shield: 0,
@@ -461,7 +465,7 @@ const Engine = (() => {
     const snapshot = () => units.map(u => {
       const { id, x, y, hp, maxHp } = u;
       const frame = { id, x: round(x), y: round(y), hp, maxHp };
-      if (equipped.length) {
+      if (modern) {
         frame.shield = u.ward + u.shield;
         for (const strength of u.barriers.values()) frame.shield += strength;
         frame.status = status(u);
